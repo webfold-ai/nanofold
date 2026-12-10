@@ -1,0 +1,37 @@
+# lean-nanolizer
+
+The judge for Lean 4 corpora: proof libraries, Aeneas proof files, Mathlib-dependent projects — any corpus where the kernel is the oracle.
+
+## The frozen checks
+
+| Check | How it judges |
+|---|---|
+| Public statements pinned | The freeze emits a checker file of `#check @name` + `#print axioms name` per public declaration; the elaborator rejects a rewrite that changed a type or removed a public statement. |
+| `lake build` green | The rewrite must build. |
+| No new `sorry` | Scan baseline: the rewrite carries no more `sorry` than the original. |
+| No new `axiom` declarations | Scan baseline, same rule. |
+| No new `native_decide` | Scan baseline, same rule. |
+| `#print axioms` diff | No public theorem depends on more axioms than it did in the original. |
+
+## Allowed rewrites
+
+Shorter proofs, merged lemmas, tactic golfing, removal of dead private lemmas. Public statements stay fixed. New public declarations are allowed and listed in the report.
+
+## Commands
+
+```bash
+lean-nanolizer freeze path/to/original --root-module MyLib --out frozen/
+lean-nanolizer check path/to/rewrite --frozen frozen/ --report report.json
+```
+
+`freeze` requires the original to build and elaborates the generated checker against it; a corpus whose checker cannot elaborate is not freezable and says so. `check` exits 0 (GREEN) or 1 (RED) and writes the JSON report when `--report` is given.
+
+## Author/judge separation
+
+The author works on its own branch and never edits `frozen/`. The manifest inside `frozen/` hashes every frozen file at freeze time; the judge recomputes that hash at check time and fails closed (exit 2) when the directory changed.
+
+## Scope notes
+
+- The declaration scan is a regex pass over `*.lean` outside `.lake/`: `theorem`, `lemma`, `def`, `abbrev`, `instance`, `axiom`, `opaque`, with `private`/`protected` prefixes excluded from the frozen set.
+- Namespaced projects pin their public names as written; the checker file imports the root module named at freeze time (`--root-module`).
+- The token metric counts source files with tests, fixtures, docs and examples excluded (tiktoken cl100k_base — the same encoding nanolize pins), so a nanofold row compares with a nanolize row.

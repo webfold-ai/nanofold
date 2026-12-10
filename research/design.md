@@ -1,0 +1,46 @@
+# Design of record
+
+Agreed 2026-12-10. Both tools implement Nanolize's architecture — an agent rewrites, and plain code judges the result against checks frozen before the rewrite ([NVlabs/nanolize](https://github.com/NVlabs/nanolize), Apache-2.0, [arXiv 2612.10354](https://arxiv.org/abs/2612.10354)) — for two targets nanolize does not yet cover.
+
+## 1. Lean corpus nanolizer
+
+**Target:** Lean 4 libraries and proof developments, such as Aeneas proof files or a Mathlib-dependent project.
+
+**Frozen checks** (replacing nanolize's tests and baseline outputs):
+
+- The set of public theorem and definition statements, with their types pinned. Kernel-checked statements are a stronger oracle than tests.
+- A `lake build` that must pass.
+- A scan that rejects `sorry`, new `axiom` declarations, and `native_decide` unless the original already used it.
+- A comparison of `#print axioms` output, so the rewrite cannot depend on more axioms than the original.
+
+**Allowed rewrites:** shorter proofs, merged lemmas, tactic golfing, and removal of dead or unused lemmas. Public statements stay fixed.
+
+**Anti-hacking:** the author agent never edits the frozen statement file. The judge is plain code that reads the elaborated environment, not the author's report — mirroring nanolize's rule that the author never sees the tests.
+
+**Metric:** token count of the proof files — the same measure nanolize uses.
+
+## 2. Rust crate nanolizer using Charon/Aeneas
+
+**Target:** safe, sequential Rust crates, the only subset Aeneas currently supports ([Aeneas projects page](https://aeneasverif.github.io/projects/)).
+
+**Frozen checks:** run Charon on the original crate to get the LLBC; run Aeneas to get the generated Lean. Then freeze two things:
+
+- the existing test suite, as nanolize does now;
+- equivalence between the original and rewritten crates. The generated Lean encodings are compared per public function — ideally with proofs; the cheap version is differential testing on the same inputs.
+
+**Pipeline:** the rewrite must compile through `charon cargo --preset=aeneas` and `aeneas -backend lean`, as in the [lean-squad workflow](https://github.com/githubnext/agentics/blob/main/workflows/lean-squad.md). The workflow's `Charon.toml` exclusions and narrowed scope are the model for handling code Charon cannot process.
+
+**Handling unsupported code:** nanolize's `carry=` and `untested=keep` options already cover code that cannot be verified. Unsafe blocks and concurrency are carried over unchanged.
+
+**Bonus:** if the original crate already has Aeneas proofs, the rewrite must keep them valid. That makes the proofs a free, very strong oracle. The Microsoft post-quantum crypto work (16.7 KLOC of Rust, 237 KLOC of Lean — [MSR publication](https://www.microsoft.com/en-us/research/publication/scaling-verification-of-cryptographic-software-with-aeneas-rust-and-lean/)) is the scale benchmark for this.
+
+## Build order
+
+1. Start with the Lean corpus tool. The oracle is simple and the kernel does the judging — the quicker proof of concept.
+2. Add the Rust tool afterwards. Aeneas extraction then serves as an extra equivalence check on top of nanolize's existing Rust support.
+
+## Implementation notes
+
+- The frozen directory is sealed: the manifest hashes every frozen file at freeze time, and `check` recomputes the hash and fails closed on mismatch (exit 2). The author edits its branch; the judge reads `frozen/` read-only.
+- New public declarations are allowed in the Lean judge (reported as info, never blocking) — the design freezes the original's public surface, it does not forbid growth.
+- The token metric is tiktoken cl100k_base over source files with tests/fixtures/docs/examples excluded, matching nanolize's convention, so results compare across the two harnesses.

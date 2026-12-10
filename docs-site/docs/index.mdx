@@ -1,0 +1,26 @@
+# nanofold
+
+Frozen-check judges that let a coding agent shrink a Lean proof corpus or a Rust crate without changing what it does.
+
+The architecture follows [Nanolize](https://github.com/NVlabs/nanolize) (Apache-2.0, [arXiv 2612.10354](https://arxiv.org/abs/2612.10354)): an agent rewrites the code, and plain code written **before** the rewrite decides whether the rewrite is accepted. The author agent never sees the frozen checks, and the judge reads only its own measurements — elaborator output, extraction artifacts, scan counts, token totals — never the author's report.
+
+Two judges:
+
+- **[lean-nanolizer](/tools/lean-nanolizer)** — Lean 4 corpora. The frozen checks are the kernel-checked public statements, a green `lake build`, and the axiom map.
+- **[rust-nanolizer](/tools/rust-nanolizer)** — safe, sequential Rust crates, extracted through Charon and translated to Lean with Aeneas.
+
+Every check carries its own receipt: the JSON report each judge writes lists the rules that fired, the token delta, and the exit code that a CI gate or a human reviewer reads.
+
+## Why the checks are frozen first
+
+A judge the author can see is a target. Nanolize froze its checks before every rewrite and published 23 nano repositories passing 1,318 of 1,318 checks. Nanofold keeps that property and strengthens the oracle where the domain allows it: in Lean, the elaborator and the kernel check the public statements, which is stronger than any test suite; in Rust, the original's extraction artifacts and carried test suite play that role.
+
+## Status
+
+v0. Judge CLIs, fixtures, unit tests, CI, and this site are in place. End-to-end verification receipts (fixture round-trips GREEN, mutations RED, real corpora frozen) land on the project record as they are produced.
+
+## Where to read next
+
+- `research/design.md` in the repository — the design of record, including the build order and the frozen-check contract for both tools.
+- `research/relative-work.md` — the measured survey: nanolize, apeiron, everystate, Antithesis, Hegel, bombadil.
+- [Report contracts](/reference) — the JSON the judges emit, rendered as an API reference.

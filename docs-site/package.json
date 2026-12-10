@@ -1,0 +1,16 @@
+{
+  "name": "nanofold-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "blume dev",
+    "build": "blume build",
+    "check": "blume check"
+  },
+  "devDependencies": {
+    "blume": "^2.0.0"
+  },
+  "engines": {
+    "node": ">=22.19"
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "nanofold report contracts",
+    "version": "0.1.0",
+    "description": "The JSON report contracts the nanofold judges emit. These are local file contracts, not served endpoints: lean-nanolizer and rust-nanolizer write reports that CI gates and reviewers read.",
+    "license": { "name": "Apache-2.0" }
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "CheckReport": {
+        "type": "object",
+        "required": ["tool", "verdict", "findings", "tokens"],
+        "properties": {
+          "tool": { "type": "string", "enum": ["lean-nanolizer", "rust-nanolizer"] },
+          "verdict": { "type": "string", "enum": ["GREEN", "RED"] },
+          "findings": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } },
+          "tokens": { "$ref": "#/components/schemas/TokenDelta" },
+          "decls_original": { "type": "integer", "description": "lean-nanolizer: public declarations in the original" },
+          "decls_rewrite": { "type": "integer", "description": "lean-nanolizer: public declarations in the rewrite" },
+          "pub_fns_original": { "type": "integer", "description": "rust-nanolizer: public fns in the original" },
+          "pub_fns_rewrite_generated": { "type": "integer", "description": "rust-nanolizer: defs in the rewrite's generated Lean" }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "required": ["rule", "detail"],
+        "properties": {
+          "rule": { "type": "string", "examples": ["lake_build", "statement_pin", "axioms_diff", "public_surface", "scan_sorry", "test_file_tampered", "cargo_test", "extraction"] },
+          "detail": { "type": "string" },
+          "decl": { "type": "string", "description": "the declaration the finding names, when there is one" },
+          "severity": { "type": "string", "enum": ["error", "info"], "default": "error" },
+          "errors": { "type": "string", "description": "elaborator or pipeline output that fired the rule" }
+        }
+      },
+      "TokenDelta": {
+        "type": "object",
+        "required": ["original", "rewrite", "delta"],
+        "properties": {
+          "original": { "type": "integer", "description": "cl100k tokens over source files, tests and non-code excluded" },
+          "rewrite": { "type": "integer" },
+          "delta": { "type": "integer", "description": "rewrite minus original" }
+        }
+      },
+      "FrozenManifest": {
+        "type": "object",
+        "required": ["tool", "files", "digest_of_record"],
+        "properties": {
+          "tool": { "type": "string" },
+          "root_module": { "type": "string", "description": "lean-nanolizer: the corpus's root module" },
+          "crate": { "type": "string", "description": "rust-nanolizer: the crate name" },
+          "decls": { "type": "array", "items": { "$ref": "#/components/schemas/LeanDecl" } },
+          "pub_fns": { "type": "array", "items": { "type": "string" } },
+          "scans": {
+            "type": "object",
+            "description": "scan baselines: sorry / axiom_decls / native_decide (Lean) or unsafe / extern (Rust)"
+          },
+          "tests": { "type": "array", "items": { "$ref": "#/components/schemas/TestFile" } },
+          "tokens": { "type": "object" },
+          "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "relative path -> sha256 for every frozen artifact" },
+          "digest_of_record": { "type": "string", "description": "hash over the manifest body and every frozen file; recomputed at check time and fails closed on mismatch" }
+        }
+      },
+      "LeanDecl": {
+        "type": "object",
+        "required": ["name", "kind", "file"],
+        "properties": {
+          "name": { "type": "string" },
+          "kind": { "type": "string", "enum": ["theorem", "lemma", "def", "abbrev", "instance", "axiom", "opaque"] },
+          "file": { "type": "string" }
+        }
+      },
+      "TestFile": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": { "type": "string" },
+          "sha256": { "type": "string" }
+        }
+      }
+    }
+  }
+}
