@@ -113,7 +113,10 @@ def manifest_digest(frozen_dir: pathlib.Path, manifest: dict) -> str:
     the frozen directory was edited after the freeze.
     """
     digest = hashlib.sha256()
-    body = json.dumps(manifest, indent=2, sort_keys=True)
+    # digest_of_record is the output of this function: hash the manifest body
+    # without it, or freeze and check can never agree.
+    body_manifest = {k: v for k, v in manifest.items() if k != "digest_of_record"}
+    body = json.dumps(body_manifest, indent=2, sort_keys=True)
     digest.update(body.encode("utf-8"))
     for rel in sorted(manifest.get("files", {}).keys()):
         digest.update(sha256_file(frozen_dir / rel).encode("utf-8"))
