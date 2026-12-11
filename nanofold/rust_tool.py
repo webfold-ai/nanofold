@@ -26,28 +26,33 @@ from nanofold import common, scanners
 
 
 def _extract(crate: pathlib.Path, work: pathlib.Path) -> dict:
-    """One extraction pass. Returns {llbc, lean_files} paths under work/."""
-    llbc_candidates = sorted(crate.glob("*.llbc"))
-    llbc_before = {p.name: p.stat().st_mtime for p in llbc_candidates}
+    """One extraction pass. Returns {llbc, lean_files} paths under work/.
 
-    charon = common.run_cmd(["charon", "cargo", "--preset=aeneas"], cwd=str(crate),
-                            timeout=common.PROC_TIMEOUT_EXTRACT)
+    Both tools write into `work`, never into the crate: the crate stays exactly
+    as the author left it, so the token metric and the scanners measure the
+    rewrite's own source, not generated artifacts.
+    """
+    work.mkdir(parents=True, exist_ok=True)
+
+    charon = common.run_cmd(
+        ["charon", "cargo", "--preset=aeneas", "--dest", str(work)],
+        cwd=str(crate), timeout=common.PROC_TIMEOUT_EXTRACT)
     if charon.returncode != 0:
         raise RuntimeError(f"charon failed rc={charon.returncode}: {charon.stderr[-4000:]}")
 
-    llbc_candidates = sorted(crate.glob("*.llbc"))
+    llbc_candidates = sorted(work.glob("*.llbc"))
     if not llbc_candidates:
-        raise RuntimeError("charon produced no .llbc file in the crate root")
-    llbc = max(llbc_candidates, key=lambda p: (p.name not in llbc_before, p.stat().st_mtime, p.name))
+        raise RuntimeError(f"charon produced no .llbc file in {work}")
+    llbc = max(llbc_candidates, key=lambda p: (p.stat().st_mtime, p.name))
 
-    aeneas = common.run_cmd(["aeneas", "-backend", "lean", str(llbc)], cwd=str(crate),
+    aeneas = common.run_cmd(["aeneas", "-backend", "lean", str(llbc)], cwd=str(work),
                             timeout=common.PROC_TIMEOUT_EXTRACT)
     if aeneas.returncode != 0:
         raise RuntimeError(f"aeneas failed rc={aeneas.returncode}: {aeneas.stderr[-4000:]}")
 
-    lean_files = sorted(crate.glob("*.lean"))
+    lean_files = sorted(work.glob("*.lean"))
     if not lean_files:
-        raise RuntimeError("aeneas generated no Lean files in the crate root")
+        raise RuntimeError(f"aeneas generated no Lean files in {work}")
 
     return {"llbc": llbc, "lean_files": lean_files}
 
@@ -72,16 +77,18 @@ def freeze(crate: pathlib.Path, out: pathlib.Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     try:
-        extracted = _extract(crate, out)
+        with tempfile_dir() as scratch:
+            extracted = _extract(crate, scratch)
+            frozen_files: dict[str, str] = {}
+            for src in [extracted["llbc"], *extracted["lean_files"]]:
+                rel = src.name
+                (out / rel).write_bytes(src.read_bytes())
+                frozen_files[rel] = common.sha256_file(out / rel)
+            llbc_size = extracted["llbc"].stat().st_size
+            lean_count = len(extracted["lean_files"])
     except (RuntimeError, subprocess.TimeoutExpired) as exc:
         print(f"freeze: RED: extraction failed: {exc}")
         return common.RED
-
-    frozen_files: dict[str, str] = {}
-    for src in [extracted["llbc"], *extracted["lean_files"]]:
-        rel = src.name
-        (out / rel).write_bytes(src.read_bytes())
-        frozen_files[rel] = common.sha256_file(out / rel)
 
     counts = scanners.rust_scan_counts(crate)
     tests = _test_inventory(crate)
@@ -101,8 +108,8 @@ def freeze(crate: pathlib.Path, out: pathlib.Path) -> int:
     common.write_json(out / "manifest.json", manifest)
 
     print(f"freeze: GREEN: {len(counts['pub_fns'])} public fns, {len(tests)} test files, "
-          f"LLBC {extracted['llbc'].stat().st_size} bytes, "
-          f"{len(extracted['lean_files'])} Lean files generated, tokens {tokens['total']}")
+          f"LLBC {llbc_size} bytes, "
+          f"{lean_count} Lean files generated, tokens {tokens['total']}")
     return common.GREEN
 
 
