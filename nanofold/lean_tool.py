@@ -43,9 +43,11 @@ def freeze(project: pathlib.Path, root_module: str, out: pathlib.Path) -> int:
     project = project.resolve()
     out = out.resolve()
 
-    build = common.run_cmd(["lake", "build"], cwd=str(project))
+    # Build the root module explicitly: a bare `lake build` can report success
+    # without compiling the library at all on newer Lake versions.
+    build = common.run_cmd(["lake", "build", root_module], cwd=str(project))
     if build.returncode != 0:
-        print(f"freeze: RED: the original does not build (lake build rc={build.returncode})")
+        print(f"freeze: RED: the original does not build (lake build {root_module} rc={build.returncode})")
         print(build.stderr[-4000:])
         return common.RED
 
@@ -120,9 +122,10 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
     frozen_axioms = common.read_json(frozen_dir / "axioms.json")
     training_text = (frozen_dir / common.TRAINING_NAME).read_text(encoding="utf-8")
 
-    build = common.run_cmd(["lake", "build"], cwd=str(rewrite))
+    root_module = manifest["root_module"]
+    build = common.run_cmd(["lake", "build", root_module], cwd=str(rewrite))
     if build.returncode != 0:
-        findings.append({"rule": "lake_build", "detail": f"lake build rc={build.returncode}"})
+        findings.append({"rule": "lake_build", "detail": f"lake build {root_module} rc={build.returncode}"})
 
     elaboration_errors = ""
     axioms_map: dict[str, list[str]] = {}
@@ -130,22 +133,33 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
     if build.returncode == 0:
         decls = scanners.lean_decls(rewrite)
 
-        with tempfile.TemporaryDirectory(prefix="nanofold-check-") as scratch:
-            scratch_path = pathlib.Path(scratch) / common.SURFACE_CHECK_NAME
-            surface_text = (frozen_dir / common.SURFACE_CHECK_NAME).read_text(encoding="utf-8")
-            # The checker was generated with `import {root_module}`; the rewrite
-            # must satisfy the same imports. Reuse the frozen file verbatim.
-            scratch_path.write_text(surface_text, encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="nanofold-check-") as scratch:
+        scratch_dir = pathlib.Path(scratch)
+        scratch_path = scratch_dir / common.SURFACE_CHECK_NAME
+        surface_text = (frozen_dir / common.SURFACE_CHECK_NAME).read_text(encoding="utf-8")
+        # The checker was generated with `import {root_module}`; the rewrite
+        # must satisfy the same imports. Reuse the frozen file verbatim.
+        scratch_path.write_text(surface_text, encoding="utf-8")
+        if build.returncode == 0:
             elab = common.run_cmd(["lake", "env", "lean", str(scratch_path)], cwd=str(rewrite))
-            if elab.returncode != 0:
-                elaboration_errors = elab.stderr[-8000:]
-                findings.append({
-                    "rule": "statement_pin",
-                    "detail": "the frozen surface checker failed to elaborate against the rewrite",
-                    "errors": elaboration_errors,
-                })
-            else:
-                axioms_map = scanners.parse_axioms_output(elab.stdout)
+        else:
+            # The build failed, so any .olean left in the rewrite is stale and
+            # would let the checker pass against the OLD statements. Re-run it
+            # from an empty directory on the same toolchain: no stale artifacts.
+            toolchain = rewrite / "lean-toolchain"
+            if toolchain.is_file():
+                (scratch_dir / "lean-toolchain").write_text(
+                    toolchain.read_text(encoding="utf-8"), encoding="utf-8")
+            elab = common.run_cmd(["lake", "env", "lean", str(scratch_path)], cwd=str(scratch_dir))
+        if elab.returncode != 0:
+            elaboration_errors = elab.stderr[-8000:]
+            findings.append({
+                "rule": "statement_pin",
+                "detail": "the frozen surface checker failed to elaborate against the rewrite",
+                "errors": elaboration_errors,
+            })
+        else:
+            axioms_map = scanners.parse_axioms_output(elab.stdout)
 
     # THE behavioural oracle: no declaration depends on more axioms than it
     # did in the original. The kernel names every axiom, so a new `sorry`

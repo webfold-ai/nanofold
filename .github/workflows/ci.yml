@@ -47,7 +47,9 @@ jobs:
       - name: A sorry mutation must be RED (the kernel reports sorryAx, so the axiom diff fires)
         run: |
           cp -r fixtures/lean-mini nanolize-runs/lean-mini-broken
-          printf '\ntheorem broken (n : Nat) : True := by sorry\n' >> nanolize-runs/lean-mini-broken/Mini.lean
+          # Mutate a FROZEN declaration: a new public declaration is allowed by
+          # design (info, never blocking), so an appended sorry would be GREEN.
+          sed -i 's/^  omega$/  sorry/' nanolize-runs/lean-mini-broken/Mini.lean
           if python -m nanofold.lean_tool check nanolize-runs/lean-mini-broken \
               --frozen nanolize-runs/lean-mini/frozen \
               --report nanolize-runs/lean-mini/report-red.json; then
