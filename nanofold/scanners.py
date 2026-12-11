@@ -17,7 +17,7 @@ import re
 # A `private` prefix makes the declaration non-public and out of scope for the
 # frozen statement set.
 LEAN_DECL_RE = re.compile(
-    r"^\s*(?:(?:private|protected|partial|noncomputable|unsafe|scoped)\s+)*"
+    r"^\s*(?P<mods>(?:(?:private|protected|partial|noncomputable|unsafe|scoped)\s+)*)"
     r"(theorem|lemma|def|abbrev|instance|axiom|opaque)\s+"
     r"([A-Za-z_][A-Za-z0-9_'!?]*)",
     re.M,
@@ -28,7 +28,7 @@ LEAN_PRIVATE_RE = re.compile(r"^\s*private\b")
 # Rust surfaces the Rust judge counts.
 RUST_UNSAFE_RE = re.compile(r"\bunsafe\b")
 RUST_EXTERN_RE = re.compile(r"\bextern\s+(?:\"C\"|\"Rust\"|\"C-unwind\")")
-RUST_PUB_FN_RE = re.compile(r"^\s*pub\s+(?:safe\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
+RUST_PUB_FN_RE = re.compile(r"^\s*pub\s+(?:(?:safe|unsafe)\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
 # Aeneas-generated Lean signatures: `def name ...` in the generated file.
 AENEAAS_DEF_RE = re.compile(r"^\s*def\s+([A-Za-z_][A-Za-z0-9_'!]*)", re.M)
@@ -43,10 +43,11 @@ def lean_decls(root: pathlib.Path) -> list[dict]:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         for match in LEAN_DECL_RE.finditer(text):
-            line = text[: match.start()].rsplit("\n", 1)[-1]
-            if LEAN_PRIVATE_RE.match(line):
+            # The modifier prefix is part of the match, so read `private` from
+            # there (the text before the match is just the preceding newline).
+            if "private" in match.group("mods").split():
                 continue
-            decls.append({"name": match.group(2), "kind": match.group(1), "file": rel})
+            decls.append({"name": match.group(3), "kind": match.group(2), "file": rel})
     return decls
 
 
