@@ -1,0 +1,5 @@
+# Report contracts
+
+The JSON reports the judges emit. These are local file contracts — the judges write reports, they do not serve HTTP. The generated API reference at `/reference` renders the report schemas from `openapi/nanofold.openapi.json`.
+
+The same contract is what a CI gate reads: `verdict` is `GREEN` or `RED`, `findings` lists every rule that fired with its evidence, and `tokens` carries the original, rewrite, and delta counts on the shared cl100k metric.

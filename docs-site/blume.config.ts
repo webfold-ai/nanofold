@@ -1,8 +1,10 @@
 import { defineConfig } from "blume";
-import { cloudflare } from "blume/deploy";
+import { openapi } from "blume/reference";
 
-// Static output; the site URL is detected automatically on Cloudflare Pages.
-// The request-time features (assistant, MCP server) stay off for this site.
+// Static output: `blume build` writes plain HTML, CSS and the local search
+// index to dist/, which any static host (Cloudflare Pages included) serves.
+// No deployment adapter is needed for that -- naming a host adapter from
+// blume/deploy switches the build to server rendering instead.
 export default defineConfig({
-  deployment: cloudflare(),
+  reference: [openapi({ spec: "./openapi/nanofold.openapi.json" })],
 });
