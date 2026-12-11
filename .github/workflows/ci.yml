@@ -59,7 +59,12 @@ jobs:
       - name: A native_decide mutation must be RED (the kernel reports Lean.ofReduceBool)
         run: |
           cp -r fixtures/lean-mini nanolize-runs/lean-mini-natdec
-          sed -i 's/:= Nat.add_comm a b/:= by native_decide/' nanolize-runs/lean-mini-natdec/Mini.lean
+          # Mutate a FROZEN declaration and keep its statement: native_decide on a
+          # universally quantified goal fails Decidable synthesis, so the
+          # mutation is a decidable subgoal inside the proof - that is what
+          # exercises the axiom diff instead of statement_pin.
+          sed -i 's/^  unfold double$/  have h : (2 + 2 : Nat) = 4 := by native_decide\n  unfold double/' \
+            nanolize-runs/lean-mini-natdec/Mini.lean
           if python -m nanofold.lean_tool check nanolize-runs/lean-mini-natdec \
               --frozen nanolize-runs/lean-mini/frozen; then
             echo "a native_decide mutation passed the judge - the judge is broken"
