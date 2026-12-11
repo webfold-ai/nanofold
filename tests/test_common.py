@@ -1,8 +1,9 @@
-"""Unit tests for the frozen-integrity seal and the token metric."""
+"""Unit tests for the frozen-integrity seal and the house-basis token metric."""
 
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 from nanofold import common
 
@@ -46,7 +47,7 @@ class FrozenIntegrity(unittest.TestCase):
 
 
 class TokenMetric(unittest.TestCase):
-    def test_counts_source_and_skips_tests_and_docs(self):
+    def test_collects_source_and_skips_tests_and_docs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "lib.rs").write_text("pub fn one() -> u64 { 1 }", encoding="utf-8")
@@ -56,9 +57,26 @@ class TokenMetric(unittest.TestCase):
             docs = root / "docs"
             docs.mkdir()
             (docs / "guide.md").write_text("not counted (wrong extension)", encoding="utf-8")
-            counts = common.token_counts(root)
-            self.assertEqual(counts["files"], 1)
-            self.assertEqual(counts["top"][0]["path"], "lib.rs")
+            text = common.collect_source_text(root)
+            self.assertIn("pub fn one", text)
+            self.assertNotIn("counted_as_test", text)
+
+    def test_missing_house_counter_is_a_judge_fault(self):
+        # The metric is the house basis: no third-party fallback exists, so a
+        # missing binary is a loud judge fault, never a silent substitution.
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(common, "TOKENIZER_BIN", "definitely-not-a-binary-xyz"):
+                with self.assertRaises(common.JudgeError):
+                    common.count_tokens("training text", "target text", pathlib.Path(tmp))
+
+    def test_counter_failure_is_a_judge_fault(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_bin = pathlib.Path(tmp) / "fake-tokencount"
+            fake_bin.write_text("#!/bin/sh\necho bad >&2\nexit 3\n", encoding="utf-8")
+            fake_bin.chmod(0o755)
+            with mock.patch.object(common, "TOKENIZER_BIN", str(fake_bin)):
+                with self.assertRaises(common.JudgeError):
+                    common.count_tokens("training text", "target text", pathlib.Path(tmp) / "work")
 
 
 if __name__ == "__main__":

@@ -8,10 +8,7 @@ The judge for Lean 4 corpora: proof libraries, Aeneas proof files, Mathlib-depen
 |---|---|
 | Public statements pinned | The freeze emits a checker file of `#check @name` + `#print axioms name` per public declaration; the elaborator rejects a rewrite that changed a type or removed a public statement. |
 | `lake build` green | The rewrite must build. |
-| No new `sorry` | Scan baseline: the rewrite carries no more `sorry` than the original. |
-| No new `axiom` declarations | Scan baseline, same rule. |
-| No new `native_decide` | Scan baseline, same rule. |
-| `#print axioms` diff | No public theorem depends on more axioms than it did in the original. |
+| No new axiom dependence | The one behavioural oracle, and it is total: `#print axioms` is diffed per declaration, so a new `sorry` (sorryAx), a `native_decide` (Lean.ofReduceBool), and any other new axiom dependence surface by name. Fewer axioms are allowed; more are RED. |
 
 ## Allowed rewrites
 
@@ -32,6 +29,6 @@ The author works on its own branch and never edits `frozen/`. The manifest insid
 
 ## Scope notes
 
-- The declaration scan is a regex pass over `*.lean` outside `.lake/`: `theorem`, `lemma`, `def`, `abbrev`, `instance`, `axiom`, `opaque`, with `private`/`protected` prefixes excluded from the frozen set.
+- The declaration scan is a regex pass over `*.lean` outside `.lake/`: `theorem`, `lemma`, `def`, `abbrev`, `instance`, `axiom`, `opaque`, with `private`/`protected` prefixes excluded from the frozen set. It finds what to pin; it never judges behaviour — the kernel does that.
 - Namespaced projects pin their public names as written; the checker file imports the root module named at freeze time (`--root-module`).
-- The token metric counts source files with tests, fixtures, docs and examples excluded (tiktoken cl100k_base — the same encoding nanolize pins), so a nanofold row compares with a nanolize row.
+- The token metric counts source files with tests, fixtures, docs and examples excluded, using the house token counter (`nanofold/tools/tokencount` over webfold-ai/tokenizer, which stands on apeiron v0.1.0 + wirefold v0.1.1 by tag). The vocabulary is learned from the original's source and frozen with the manifest, so a rewrite is measured in the original's units; there is no third-party tokenizer and no fallback.

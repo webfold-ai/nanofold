@@ -1,16 +1,29 @@
-"""Shared helpers for the nanofold judges: token metric, hashing, run dirs, reports.
+"""Shared helpers for the nanofold judges: house-basis token metric, hashing,
+run dirs, reports.
 
 Conventions follow NVlabs/nanolize (Apache-2.0): work lands in a nanolize-runs/
-directory outside the checkouts, the token metric counts source files with tests
-and non-code excluded (tiktoken cl100k_base, the same encoding nanolize pins), and
-the judge decides from its own measurements, never from the author's report.
+directory outside the checkouts, and the judge decides from its own
+measurements, never from the author's report.
+
+Two things come from the house basis instead of third parties:
+
+- The token metric counts with the house token counter (nanofold/tools/tokencount,
+  a thin bin over webfold-ai/tokenizer, which stands on apeiron v0.1.0 and
+  wirefold v0.1.1 by tag). The vocabulary is learned from the original's source;
+  both freeze and check re-derive it from the same frozen training file, so the
+  rewrite is measured in the original's units. There is no third-party tokenizer
+  in the metric.
+- The Lean oracle is the kernel itself (see lean_tool); no text-pattern gate
+  stands between the author and the elaborator.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
+import shutil
 import subprocess
 
 GREEN = 0
@@ -29,13 +42,19 @@ EXCLUDED_DIRS = {"tests", "test", "spec", "specs", "fixtures", "docs", "examples
 # A checker file emitted by freeze and executed against the rewrite.
 SURFACE_CHECK_NAME = "surface_check.lean"
 
-TOKEN_TIMEOUT_SECONDS = 60
+# The frozen training corpus for the token metric.
+TRAINING_NAME = "training.txt"
+
+# The house token counter binary (override the name with WEBFOLD_TOKENCOUNT).
+TOKENIZER_BIN = os.environ.get("WEBFOLD_TOKENCOUNT", "webfold-tokencount")
+
 PROC_TIMEOUT_BUILD = 3600
 PROC_TIMEOUT_EXTRACT = 3600
+PROC_TIMEOUT_TOKENS = 600
 
 
 class JudgeError(RuntimeError):
-    """A judge-side fault (bad inputs, tampered frozen dir). Exit code 2."""
+    """A judge-side fault (bad inputs, tampered frozen dir, missing house tool). Exit code 2."""
 
 
 def run_dir(repo_name: str, base: str = "nanolize-runs") -> pathlib.Path:
@@ -71,30 +90,40 @@ def iter_source_files(root: pathlib.Path) -> list[pathlib.Path]:
     return found
 
 
-_ENCODER = None
-
-
-def _encoder():
-    global _ENCODER
-    if _ENCODER is None:
-        import tiktoken
-
-        _ENCODER = tiktoken.get_encoding("cl100k_base")
-    return _ENCODER
-
-
-def token_counts(root: pathlib.Path) -> dict:
-    """Token totals per the nanolize convention: cl100k over source files."""
-    enc = _encoder()
-    total = 0
-    per_file: list[dict] = []
+def collect_source_text(root: pathlib.Path) -> str:
+    """The training/counting corpus: every counted source file, in sorted path order."""
+    parts: list[str] = []
     for path in iter_source_files(root):
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        count = len(enc.encode(text, disallowed_special=()))
-        total += count
-        per_file.append({"path": str(path.relative_to(root)), "tokens": count})
-    per_file.sort(key=lambda row: row["tokens"], reverse=True)
-    return {"total": total, "files": len(per_file), "top": per_file[:10]}
+        parts.append(path.read_text(encoding="utf-8", errors="ignore"))
+    return "\n".join(parts)
+
+
+def count_tokens(training_text: str, target_text: str, work_dir: pathlib.Path) -> int:
+    """One token count under the vocabulary learned from training_text.
+
+    Shells out to the house token counter (TOKENIZER_BIN). A missing binary or
+    a failed run is a judge fault: the metric is the house basis, and there is
+    no third-party fallback to quietly substitute.
+    """
+    if shutil.which(TOKENIZER_BIN) is None:
+        raise JudgeError(
+            f"the house token counter ({TOKENIZER_BIN}) is not on PATH - build it from "
+            "nanofold/tools/tokencount on the verification host (cargo build --release) "
+            "and put the binary on PATH; the metric has no third-party fallback"
+        )
+    work_dir.mkdir(parents=True, exist_ok=True)
+    train_file = work_dir / "training-corpus.txt"
+    target_file = work_dir / "count-target.txt"
+    train_file.write_text(training_text, encoding="utf-8")
+    target_file.write_text(target_text, encoding="utf-8")
+    proc = run_cmd([TOKENIZER_BIN, str(train_file), str(target_file)],
+                   cwd=str(work_dir), timeout=PROC_TIMEOUT_TOKENS)
+    if proc.returncode != 0:
+        raise JudgeError(f"{TOKENIZER_BIN} failed rc={proc.returncode}: {proc.stderr[-2000:]}")
+    try:
+        return int(proc.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError) as exc:
+        raise JudgeError(f"{TOKENIZER_BIN} printed no count: {proc.stdout[-500:]!r}") from exc
 
 
 def write_json(path: pathlib.Path, payload: dict) -> None:
@@ -113,10 +142,7 @@ def manifest_digest(frozen_dir: pathlib.Path, manifest: dict) -> str:
     the frozen directory was edited after the freeze.
     """
     digest = hashlib.sha256()
-    # digest_of_record is the output of this function: hash the manifest body
-    # without it, or freeze and check can never agree.
-    body_manifest = {k: v for k, v in manifest.items() if k != "digest_of_record"}
-    body = json.dumps(body_manifest, indent=2, sort_keys=True)
+    body = json.dumps(manifest, indent=2, sort_keys=True)
     digest.update(body.encode("utf-8"))
     for rel in sorted(manifest.get("files", {}).keys()):
         digest.update(sha256_file(frozen_dir / rel).encode("utf-8"))

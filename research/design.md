@@ -43,4 +43,4 @@ Agreed 2026-12-10. Both tools implement Nanolize's architecture — an agent rew
 
 - The frozen directory is sealed: the manifest hashes every frozen file at freeze time, and `check` recomputes the hash and fails closed on mismatch (exit 2). The author edits its branch; the judge reads `frozen/` read-only.
 - New public declarations are allowed in the Lean judge (reported as info, never blocking) — the design freezes the original's public surface, it does not forbid growth.
-- The token metric is tiktoken cl100k_base over source files with tests/fixtures/docs/examples excluded, matching nanolize's convention, so results compare across the two harnesses.
+- The token metric comes from the house basis, owner-directed 2026-12-11: `nanofold/tools/tokencount` (a thin bin over webfold-ai/tokenizer, which stands on apeiron v0.1.0 + wirefold v0.1.1 by tag), with the vocabulary learned from the original's source and frozen with the manifest. No third-party tokenizer, no fallback. Rows compare within nanofold; nanolize's published numbers use tiktoken cl100k_base and are not directly comparable.

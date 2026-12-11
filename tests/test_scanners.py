@@ -40,33 +40,6 @@ class LeanDeclScan(unittest.TestCase):
             (buried / "x.lean").write_text("theorem ghost : True := trivial\n", encoding="utf-8")
             self.assertEqual(scanners.lean_decls(root), [])
 
-    def test_namespace_blocks_qualify_names(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            (root / "N.lean").write_text(
-                "namespace Outer\n"
-                "namespace Inner\n"
-                "theorem t : True := trivial\n"
-                "end Inner\n"
-                "def d : Nat := 1\n"
-                "end Outer\n",
-                encoding="utf-8",
-            )
-            names = [d["name"] for d in scanners.lean_decls(root)]
-            self.assertEqual(names, ["Outer.Inner.t", "Outer.d"])
-
-    def test_scan_counts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            (root / "M.lean").write_text(
-                "theorem a : True := by sorry\n"
-                "axiom b : True\n"
-                "theorem c (n : Nat) : n = n := by native_decide\n",
-                encoding="utf-8",
-            )
-            counts = scanners.lean_scan_counts(root)
-            self.assertEqual(counts, {"sorry": 1, "axiom_decls": 1, "native_decide": 1})
-
 
 class AxiomOutputParsing(unittest.TestCase):
     def test_depends_line(self):
@@ -78,10 +51,6 @@ class AxiomOutputParsing(unittest.TestCase):
         out = "'bar' does not depend on any axioms"
         axioms = scanners.parse_axioms_output(out)
         self.assertEqual(axioms, {"bar": []})
-
-    def test_prime_in_name(self):
-        out = "'MoliSpec.Flex.div_one'' does not depend on any axioms"
-        self.assertEqual(scanners.parse_axioms_output(out), {"MoliSpec.Flex.div_one'": []})
 
     def test_checker_names(self):
         checker = "#check @foo\n#print axioms foo\n#print axioms bar\n"

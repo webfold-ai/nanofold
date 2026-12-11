@@ -9,7 +9,7 @@ The judge for safe, sequential Rust crates — the subset [Aeneas](https://githu
 | Clean re-extraction | The rewrite must pass through the same `charon` → `aeneas` pipeline. |
 | Public surface | Every frozen public fn must appear in the rewrite's generated Lean encoding. |
 | Test suite carried and green | The test files are hashed at freeze time; a changed or missing test file is a RED before the suite even runs, and `cargo test` must pass. |
-| No new `unsafe` / `extern` | Scan baseline over `*.rs`. |
+| No new `unsafe` / `extern` | Scan baseline over `*.rs` — the one text-based counter, because the extraction oracle does not surface additions to carried unsafe code; reading safety from the LLBC is the kernel-level refinement for a later version. |
 | Existing Aeneas proofs stay valid | When the original crate carries Aeneas proofs, the rewrite's extraction must keep them elaborating — the strongest oracle in the pipeline. |
 
 ## Carried code

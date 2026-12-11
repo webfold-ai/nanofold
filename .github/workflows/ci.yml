@@ -44,7 +44,7 @@ jobs:
             --out nanolize-runs/lean-mini/frozen
           python -m nanofold.lean_tool check fixtures/lean-mini \
             --frozen nanolize-runs/lean-mini/frozen --report nanolize-runs/lean-mini/report-green.json
-      - name: A sorry mutation must be RED
+      - name: A sorry mutation must be RED (the kernel reports sorryAx, so the axiom diff fires)
         run: |
           cp -r fixtures/lean-mini nanolize-runs/lean-mini-broken
           printf '\ntheorem broken (n : Nat) : True := by sorry\n' >> nanolize-runs/lean-mini-broken/Mini.lean
@@ -52,6 +52,15 @@ jobs:
               --frozen nanolize-runs/lean-mini/frozen \
               --report nanolize-runs/lean-mini/report-red.json; then
             echo "a sorry mutation passed the judge - the judge is broken"
+            exit 1
+          fi
+      - name: A native_decide mutation must be RED (the kernel reports Lean.ofReduceBool)
+        run: |
+          cp -r fixtures/lean-mini nanolize-runs/lean-mini-natdec
+          sed -i 's/:= Nat.add_comm a b/:= by native_decide/' nanolize-runs/lean-mini-natdec/Mini.lean
+          if python -m nanofold.lean_tool check nanolize-runs/lean-mini-natdec \
+              --frozen nanolize-runs/lean-mini/frozen; then
+            echo "a native_decide mutation passed the judge - the judge is broken"
             exit 1
           fi
       - name: A statement mutation must be RED (type changed)

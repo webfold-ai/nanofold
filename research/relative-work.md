@@ -6,7 +6,7 @@ Identification is from repository metadata and READMEs fetched through the GitHu
 
 | Project | What it is (measured) | What nanofold takes |
 |---|---|---|
-| [NVlabs/nanolize](https://github.com/NVlabs/nanolize) | "Nanolize any repository into a nano one." Apache-2.0, Python 3.11+, arXiv 2612.10354. Agent rewrites, plain code judges against checks frozen before the rewrite. Runs as a plugin or MCP server for Claude Code, Codex, and Gemini; ships a pi extension. 23 published nano repositories, 1,318/1,318 frozen checks, source-token reductions averaging −45.3% (Python) and −58.8% (multi-language). Options: `scope`, `parallel`, `pair`, `carry`, `untested`, `performance`. | The whole architecture: author/judge separation, frozen checks, the run-directory convention, the token metric (tiktoken cl100k). Nanofold adds the two judge types below. |
+| [NVlabs/nanolize](https://github.com/NVlabs/nanolize) | "Nanolize any repository into a nano one." Apache-2.0, Python 3.11+, arXiv 2612.10354. Agent rewrites, plain code judges against checks frozen before the rewrite. Runs as a plugin or MCP server for Claude Code, Codex, and Gemini; ships a pi extension. 23 published nano repositories, 1,318/1,318 frozen checks, source-token reductions averaging −45.3% (Python) and −58.8% (multi-language). Options: `scope`, `parallel`, `pair`, `carry`, `untested`, `performance`. | The whole architecture: author/judge separation, frozen checks, the run-directory convention (nanolize counts tokens with tiktoken cl100k; nanofold's house counter diverges deliberately — see UPSTREAM.md). Nanofold adds the two judge types below. |
 
 ## The survey set
 

@@ -14,8 +14,7 @@ The frozen checks:
 
 - The set of public theorem and definition statements with their types pinned. Kernel-checked statements are a stronger oracle than tests: the freeze emits a checker file of `#check` and `#print axioms` lines for every public declaration, and the elaborator itself rejects a rewrite that changed a type.
 - A green `lake build`.
-- A scan that rejects new `sorry`, new `axiom` declarations, and new `native_decide`.
-- A `#print axioms` diff per public theorem, so a rewrite cannot quietly depend on more axioms than the original.
+- A `#print axioms` diff per public declaration — the one behavioural oracle, and it is total: the kernel names every axiom a proof leans on, so a new `sorry` (sorryAx), a `native_decide` (Lean.ofReduceBool), and any other new axiom dependence all surface in the diff, by name. There is no text-pattern gate between the author and the kernel.
 
 Allowed rewrites: shorter proofs, merged lemmas, tactic golfing, removal of dead private lemmas. Public statements stay fixed.
 
@@ -55,7 +54,7 @@ rust-nanolizer check path/to/rewrite --frozen frozen/
 
 Exit code 0 is GREEN, 1 is RED. Every run writes a JSON report listing the findings that fired. Work lands in `nanolize-runs/`, never inside the checkouts, following nanolize's convention.
 
-The token metric is the same measure nanolize uses (tiktoken cl100k_base over source files, tests and non-code excluded), so a nanofold row is comparable with a nanolize row.
+The token metric is the house basis: the count comes from the house token counter (`nanofold/tools/tokencount`, a thin bin over webfold-ai/tokenizer, which itself stands on apeiron v0.1.0 and wirefold v0.1.1 by tag), with the vocabulary learned from the original's source. Both freeze and check re-derive the vocabulary from the same frozen training file, so a rewrite is measured in the original's units. There is no third-party tokenizer in the metric and no fallback: a missing binary is a loud judge fault. Rows compare within nanofold; nanolize's published numbers use its own tokenizer and are not directly comparable.
 
 ## Status
 

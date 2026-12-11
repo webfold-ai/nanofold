@@ -26,33 +26,28 @@ from nanofold import common, scanners
 
 
 def _extract(crate: pathlib.Path, work: pathlib.Path) -> dict:
-    """One extraction pass. Returns {llbc, lean_files} paths under work/.
+    """One extraction pass. Returns {llbc, lean_files} paths under work/."""
+    llbc_candidates = sorted(crate.glob("*.llbc"))
+    llbc_before = {p.name: p.stat().st_mtime for p in llbc_candidates}
 
-    Both tools write into `work`, never into the crate: the crate stays exactly
-    as the author left it, so the token metric and the scanners measure the
-    rewrite's own source, not generated artifacts.
-    """
-    work.mkdir(parents=True, exist_ok=True)
-
-    charon = common.run_cmd(
-        ["charon", "cargo", "--preset=aeneas", "--dest", str(work)],
-        cwd=str(crate), timeout=common.PROC_TIMEOUT_EXTRACT)
+    charon = common.run_cmd(["charon", "cargo", "--preset=aeneas"], cwd=str(crate),
+                            timeout=common.PROC_TIMEOUT_EXTRACT)
     if charon.returncode != 0:
         raise RuntimeError(f"charon failed rc={charon.returncode}: {charon.stderr[-4000:]}")
 
-    llbc_candidates = sorted(work.glob("*.llbc"))
+    llbc_candidates = sorted(crate.glob("*.llbc"))
     if not llbc_candidates:
-        raise RuntimeError(f"charon produced no .llbc file in {work}")
-    llbc = max(llbc_candidates, key=lambda p: (p.stat().st_mtime, p.name))
+        raise RuntimeError("charon produced no .llbc file in the crate root")
+    llbc = max(llbc_candidates, key=lambda p: (p.name not in llbc_before, p.stat().st_mtime, p.name))
 
-    aeneas = common.run_cmd(["aeneas", "-backend", "lean", str(llbc)], cwd=str(work),
+    aeneas = common.run_cmd(["aeneas", "-backend", "lean", str(llbc)], cwd=str(crate),
                             timeout=common.PROC_TIMEOUT_EXTRACT)
     if aeneas.returncode != 0:
         raise RuntimeError(f"aeneas failed rc={aeneas.returncode}: {aeneas.stderr[-4000:]}")
 
-    lean_files = sorted(work.glob("*.lean"))
+    lean_files = sorted(crate.glob("*.lean"))
     if not lean_files:
-        raise RuntimeError(f"aeneas generated no Lean files in {work}")
+        raise RuntimeError("aeneas generated no Lean files in the crate root")
 
     return {"llbc": llbc, "lean_files": lean_files}
 
@@ -77,22 +72,27 @@ def freeze(crate: pathlib.Path, out: pathlib.Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     try:
-        with tempfile_dir() as scratch:
-            extracted = _extract(crate, scratch)
-            frozen_files: dict[str, str] = {}
-            for src in [extracted["llbc"], *extracted["lean_files"]]:
-                rel = src.name
-                (out / rel).write_bytes(src.read_bytes())
-                frozen_files[rel] = common.sha256_file(out / rel)
-            llbc_size = extracted["llbc"].stat().st_size
-            lean_count = len(extracted["lean_files"])
+        extracted = _extract(crate, out)
     except (RuntimeError, subprocess.TimeoutExpired) as exc:
         print(f"freeze: RED: extraction failed: {exc}")
         return common.RED
 
+    frozen_files: dict[str, str] = {}
+    for src in [extracted["llbc"], *extracted["lean_files"]]:
+        rel = src.name
+        (out / rel).write_bytes(src.read_bytes())
+        frozen_files[rel] = common.sha256_file(out / rel)
+
     counts = scanners.rust_scan_counts(crate)
     tests = _test_inventory(crate)
-    tokens = common.token_counts(crate)
+
+    # House-basis token metric: the vocabulary is learned from the original's
+    # source and frozen with the manifest (no third-party tokenizer).
+    training_text = common.collect_source_text(crate)
+    (out / common.TRAINING_NAME).write_text(training_text, encoding="utf-8")
+    original_tokens = common.count_tokens(training_text, training_text, out)
+
+    frozen_files[common.TRAINING_NAME] = common.sha256_file(out / common.TRAINING_NAME)
 
     manifest = {
         "tool": "rust-nanolizer",
@@ -101,15 +101,20 @@ def freeze(crate: pathlib.Path, out: pathlib.Path) -> int:
         "pub_fns": counts["pub_fns"],
         "scans": {"unsafe": counts["unsafe"], "extern": counts["extern"]},
         "tests": tests,
-        "tokens": tokens,
+        "metric": {
+            "tool": "webfold-tokencount",
+            "basis": "webfold-ai/tokenizer over apeiron v0.1.0 + wirefold v0.1.1 (tags)",
+            "original_tokens": original_tokens,
+        },
+        "tokens": {"total": original_tokens, "files": len(common.iter_source_files(crate))},
         "files": frozen_files,
     }
     manifest["digest_of_record"] = common.manifest_digest(out, manifest)
     common.write_json(out / "manifest.json", manifest)
 
     print(f"freeze: GREEN: {len(counts['pub_fns'])} public fns, {len(tests)} test files, "
-          f"LLBC {llbc_size} bytes, "
-          f"{lean_count} Lean files generated, tokens {tokens['total']}")
+          f"LLBC {extracted['llbc'].stat().st_size} bytes, "
+          f"{len(extracted['lean_files'])} Lean files generated, tokens {original_tokens} (house metric)")
     return common.GREEN
 
 
@@ -159,7 +164,9 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
     if cargo_test.returncode != 0:
         findings.append({"rule": "cargo_test", "detail": f"cargo test rc={cargo_test.returncode}"})
 
-    # 5. No new unsafe / extern.
+    # 5. No new unsafe / extern (baseline counters: the Rust oracle does not
+    #    surface additions to carried unsafe code; LLBC safety info is the
+    #    kernel-level refinement for a later version).
     counts = scanners.rust_scan_counts(rewrite)
     for key in ("unsafe", "extern"):
         if counts[key] > manifest["scans"].get(key, 0):
@@ -168,25 +175,39 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
                 "detail": f"baseline {manifest['scans'].get(key, 0)} -> now {counts[key]}",
             })
 
-    tokens = common.token_counts(rewrite)
+    # Token metric under the frozen vocabulary (house basis; no fallback).
+    training_text = (frozen_dir / common.TRAINING_NAME).read_text(encoding="utf-8")
+    rewrite_text = common.collect_source_text(rewrite)
+    try:
+        with tempfile_dir() as tok_scratch:
+            rewrite_tokens = common.count_tokens(training_text, rewrite_text, tok_scratch)
+    except common.JudgeError as exc:
+        findings.append({"rule": "metric", "detail": str(exc)})
+        rewrite_tokens = -1
+
+    original_tokens = manifest["tokens"]["total"]
     verdict = "GREEN" if not findings else "RED"
     report = {
         "tool": "rust-nanolizer",
         "verdict": verdict,
         "findings": findings,
         "tokens": {
-            "original": manifest["tokens"]["total"],
-            "rewrite": tokens["total"],
-            "delta": tokens["total"] - manifest["tokens"]["total"],
+            "original": original_tokens,
+            "rewrite": rewrite_tokens,
+            "delta": rewrite_tokens - original_tokens if rewrite_tokens >= 0 else None,
+            "metric": "webfold-tokencount (vocabulary learned from the original)",
         },
         "pub_fns_original": len(manifest["pub_fns"]),
         "pub_fns_rewrite_generated": len(lean_defs),
     }
     if report_path:
         common.write_json(pathlib.Path(report_path), report)
-    print(f"check: {verdict}: {len(findings)} findings, "
-          f"tokens {report['tokens']['original']} -> {report['tokens']['rewrite']} "
-          f"({report['tokens']['delta']:+d})")
+    if rewrite_tokens >= 0:
+        print(f"check: {verdict}: {len(findings)} findings, "
+              f"tokens {original_tokens} -> {rewrite_tokens} "
+              f"({report['tokens']['delta']:+d}, house metric)")
+    else:
+        print(f"check: {verdict}: {len(findings)} findings, token metric unavailable")
     return common.GREEN if verdict == "GREEN" else common.RED
 
 
