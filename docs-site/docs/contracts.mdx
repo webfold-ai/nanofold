@@ -3,3 +3,8 @@
 The JSON reports the judges emit. These are local file contracts — the judges write reports, they do not serve HTTP. The generated API reference at `/reference` renders the report schemas from `openapi/nanofold.openapi.json`.
 
 The same contract is what a CI gate reads: `verdict` is `GREEN` or `RED`, `findings` lists every rule that fired with its evidence, and `tokens` carries the original, rewrite, and delta counts on the shared cl100k metric.
+
+## Known scope notes (2026-12-13)
+
+- **Binder names are part of a pinned statement.** The statement-type diff is whitespace-normalized but not binder-renaming-normalized: a rewrite that only renames a binder (`{α : Type u}` to `{w : Type u}`) reprints differently and is a `statement_type_changed` finding. That is by design — the elaborated statement includes its binder names.
+- **`@[inherit_doc]` and notation linter noise.** Lean corpora using `@[inherit_doc]` and notation declarations can emit linter warnings during `lake build`. Linter output never changes a verdict: the judges decide from the elaborator's own output (`#check` types, `#print axioms`, build success), not from linter text. A corpus whose linter is noisy may set Lean options in its `lakefile` — the judge reads the corpus as it configures itself.

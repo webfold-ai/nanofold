@@ -36,21 +36,64 @@ RUST_PUB_FN_RE = re.compile(
     re.M,
 )
 
-# Aeneas-generated Lean signatures: `def name ...` in the generated file.
-AENEAAS_DEF_RE = re.compile(r"^\s*def\s+([A-Za-z_][A-Za-z0-9_'!]*)", re.M)
+# Aeneas-generated Lean signatures: `def name ...` in the generated file. Names are
+# dotted and fully qualified (`def scalar.u128.checked_add`), so the identifier
+# pattern runs past dots the same way LEAN_DECL_RE's does.
+AENEAAS_DEF_RE = re.compile(
+    r"^\s*def\s+([A-Za-z_][A-Za-z0-9_'!?.]*[A-Za-z0-9_'!?]|[A-Za-z_])",
+    re.M,
+)
 
 # A leading diagnostic header some Lean versions put on the message's first line,
 # e.g. `path:line:col: information: <message>`.
 CHECK_HEADER_RE = re.compile(r"^\S+:\d+:\d+:\s+(?:information|info):\s?")
 
-# Axioms the judge never allows in a new public declaration: a `sorry` proof
-# (sorryAx) or a `native_decide` step (Lean.ofReduceBool).
-FORBIDDEN_AXIOMS = ("Lean.ofReduceBool", "sorryAx")
+# Axioms the standard kernel introduces on ordinary proofs; they never count as
+# new dependencies on a new public declaration.
+STANDARD_KERNEL_AXIOMS = ("propext", "Classical.choice", "Quot.sound")
+
+
+def strip_lean_comments(text: str) -> str:
+    """Lean comments removed, line structure preserved.
+
+    Handles `/- ... -/` block comments (nestable), the doc variants `/-- ... -/`
+    and `/-! ... -/` (both start with `/-`), and `-- ...` line comments. A block
+    comment collapses to one space so the surrounding line structure - which the
+    namespace tracker reads - survives. Scanner-grade, not a full lexer: comment
+    markers inside string literals are not special-cased.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith("/-", i):
+            depth = 1
+            i += 2
+            while i < n and depth:
+                if text.startswith("/-", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("-/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif text.startswith("--", i):
+            while i < n and text[i] != "\n":
+                i += 1
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def lean_decls(root: pathlib.Path) -> list[dict]:
     """Public declarations discovered by scan: [{name, kind, file}].
 
+    Comments are stripped before the decl regex runs, so prose inside a doc
+    comment that happens to start with `axiom` or `theorem` never becomes a
+    phantom declaration.
     `name` is fully qualified by the enclosing `namespace` blocks, because the
     surface checker has to refer to the constant the elaborator knows.
     """
@@ -59,7 +102,7 @@ def lean_decls(root: pathlib.Path) -> list[dict]:
         rel = str(path.relative_to(root))
         if ".lake" in pathlib.PurePath(rel).parts:
             continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
+        text = strip_lean_comments(path.read_text(encoding="utf-8", errors="ignore"))
         namespace: list[str] = []
         for line in text.splitlines():
             ns_match = LEAN_NAMESPACE_RE.match(line)
@@ -165,10 +208,12 @@ def parse_check_output(elab_output: str, names: list[str]) -> dict[str, str]:
     The checker pins one `#check` and one `#print axioms` per declaration, in
     the same order, so the axiom lines delimit the check blocks: the lines
     between one axiom line and the next are the next declaration's printed
-    type (long types wrap across lines). A block that does not start with the
-    expected declaration name, or a block count that disagrees with the pin
-    list, raises ValueError - the caller decides whether that is a fault or a
-    finding.
+    type (long types wrap across lines). A statement with leading implicit or
+    instance arguments prints `@Name : ...` under `#check @Name`, so an
+    optional leading `@` is accepted before the expected name. A block that
+    does not start with the expected declaration name, or a block count that
+    disagrees with the pin list, raises ValueError - the caller decides
+    whether that is a fault or a finding.
     """
     types: dict[str, str] = {}
     index = 0
@@ -190,10 +235,12 @@ def parse_check_output(elab_output: str, names: list[str]) -> dict[str, str]:
             stripped = stripped[header.end():].strip()
             if not stripped:
                 continue
-        if not block and not stripped.startswith(names[index]):
-            raise ValueError(
-                f"#check output out of order: expected {names[index]}, got {stripped!r}"
-            )
+        if not block:
+            body = stripped[1:] if stripped.startswith("@") else stripped
+            if not body.startswith(names[index]):
+                raise ValueError(
+                    f"#check output out of order: expected {names[index]}, got {stripped!r}"
+                )
         block.append(stripped)
     if block:
         types[names[index]] = "\n".join(block)
@@ -203,6 +250,25 @@ def parse_check_output(elab_output: str, names: list[str]) -> dict[str, str]:
     return types
 
 
-def forbidden_axioms(axiom_names: list[str]) -> list[str]:
-    """The never-allowed axioms a declaration depends on (sorry, native_decide)."""
-    return sorted(set(axiom_names) & set(FORBIDDEN_AXIOMS))
+def unallowed_axioms(axiom_names: list[str], allowed_extra: list[str] | tuple = ()) -> list[str]:
+    """Axioms a declaration depends on that are neither standard kernel axioms nor in
+    the original's frozen allowlist (sorryAx, native_decide, a corpus axiom the
+    original never used)."""
+    return sorted(
+        (set(axiom_names) - set(STANDARD_KERNEL_AXIOMS)) - set(allowed_extra)
+    )
+
+
+def missing_pub_fns(pub_fns: list[str], lean_defs: set[str]) -> list[str]:
+    """Frozen public fns absent from the generated Lean encoding.
+
+    Aeneas qualifies names for nested Rust (module or impl paths become dotted
+    Lean names, `scalar.u128.checked_add`), so a public fn counts as present
+    when a generated def ends with `.fn` too.
+    """
+    missing: list[str] = []
+    for fn in pub_fns:
+        if fn in lean_defs or any(d.endswith("." + fn) for d in lean_defs):
+            continue
+        missing.append(fn)
+    return missing

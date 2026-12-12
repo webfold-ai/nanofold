@@ -1,0 +1,42 @@
+# Template for evidence/X-nnn/experiment.yaml (WF-RD-001 §17, proposed) — instance X-NF-001.
+# Only keys that a check reads belong here (PKG-006). Each fact has one home (PKG-005).
+# Pass/fail thresholds live ONLY under `target` (PKG-007); the fuller pass/fail wording is
+# in CLAIMS-NF-001.yaml rows, linked via `claim`. Kill criteria are R-* in protocol.md
+# (G2-007), not a key here. There is no status key: status is the Operately project's.
+# The home per fact: what each arm is, the suites, the oracle, seeds, repeats, stop
+# conditions -> evidence/X-NF-001/protocol.md. Threshold numbers -> target, below.
+
+# --- Frozen at the tag X-NF-001-protocol-v1 (PKG-014). A change needs a new tag and a decision record. ---
+id: X-NF-001                  # the experiment, as in the claim register
+claim: C-NF-001               # the primary claim this tests (REC-003); C-NF-002/004/006/007 ride the same counted runs
+protocol: evidence/X-NF-001/protocol.md
+protocol_tag: X-NF-001-protocol-v1   # tag applied only after the human G2 decision (PKG-010)
+model: zai/glm-5.4           # primary experimental model for every arm (owner decision e825, 2026-12-12); recorded per run (PKG-022); a model-version change is recheck trigger M-6
+
+baseline:
+  metric: >-
+    held-out mutation-detection rate of the nanolize-incumbent arm (full published judge:
+    adapted + knock-out + gap-fill + sentinels + content-hash binding), percent; the
+    nanolize-carried-tests arm is the ablation read
+  fingerprint: ""             # set from the first counted baseline run record (iotadb.experiment/1); pre-tag runs do not count (PKG-011)
+
+target:                       # the pre-registered pass threshold (G2-004, PKG-007)
+  metric: sequestered-oracle mutation-detection lift, nanofold arm minus nanolize arm, percentage points, 5-seed median
+  value: 30                   # pass at >= 30; fail below 10; 10-30 INCONCLUSIVE (full wording: CLAIMS-NF-001.yaml C-NF-001)
+  higher_is_better: true
+  max_cost_per_task_usd: 5.0  # AUTO-011 cost discipline; a run above cap is excluded and reported (RUN-003)
+
+# --- Not frozen. A change needs a decision record (PKG-015). ---
+autonomy: sandbox-run         # rewriting agents run sandboxed; no PRs from this experiment
+budget:
+  compute_usd: 400           # nominal USD equivalent only — see cost_metric (owner decision e825, 2026-12-12)
+  hours: 80
+cost_metric:                 # dual cost accounting (owner decision e825, 2026-12-12; AUTO-011, MEAS-025)
+  primary: >-
+    exact token counts — input, output, cached, and total tokens — plus model turns and
+    wall-clock seconds: the primary variable-cost metric of every run record
+  nominal_usd_note: personal coding subscription — different variable cost   # the compute_usd figure is a nominal reference, never a metered invoice
+
+operately:                    # one of the two, set before the tag (PKG-050)
+  project_id: ""
+  task_id: ""
