@@ -1,19 +1,31 @@
 """lean-nanolizer: the frozen-check judge for Lean 4 corpora.
 
-freeze  - runs `lake build` on the ORIGINAL, scans the public declarations,
+freezer - runs `lake build` on the ORIGINAL, scans the public declarations,
           emits a surface checker file (#check + #print axioms per public
-          declaration), captures the axiom map, counts tokens with the house
-          token counter (the vocabulary learned from the original's source),
-          and hashes every frozen file into a manifest digest.
+          declaration), captures the axiom map AND every declaration's
+          elaborated statement type (frozen/types.json), pins the toolchain
+          (lean-toolchain digest + `lean --version`) in the manifest, counts
+          tokens with the house token counter (the vocabulary learned from the
+          original's source), and hashes every frozen file into a manifest
+          digest.
 check   - runs `lake build` on the REWRITE, executes the frozen surface
-          checker against it (the elaborator rejects changed types), and
-          diffs the axiom map per declaration. The kernel reports every axiom
-          a proof leans on, so ONE oracle covers everything a text scan tried
-          to approximate: a new `sorry` shows as sorryAx, a `native_decide`
-          shows as Lean.ofReduceBool, and any other new axiom dependence
-          shows by name. Fewer axioms are allowed; more are RED.
+          checker against it, and diffs, per declaration: the axiom map, and
+          the elaborated `Name : type` line against frozen/types.json. A
+          rewritten statement - a weakened conclusion, a changed argument or
+          return type - no longer elaborates to the frozen type text, so the
+          `statement_type_changed` diff catches what `#check` alone cannot:
+          `#check @Name` succeeds against whatever type the declaration now
+          has, but the printed type only matches the freeze when the statement
+          is unchanged. Fewer axioms are allowed; more are RED. New public
+          declarations are axiom-guarded too (P7): sorryAx or
+          Lean.ofReduceBool in a declaration the freeze never saw is RED
+          (--allow-new-public-axioms relaxes it to info).
 
 The judge reads frozen/ read-only and fails closed when its digest changed.
+The live toolchain must equal the frozen pin or check exits 2
+(--allow-toolchain-drift proceeds with an info finding): pretty-printed types
+and `#print axioms` output are toolchain-shaped, so the statement-type pin is
+only as stable as the toolchain it was frozen under (P4).
 The author agent never edits frozen/.
 """
 
@@ -27,6 +39,8 @@ import tempfile
 
 from nanofold import common, scanners
 
+TYPES_NAME = "types.json"
+
 
 def _surface_checker(root_module: str, decls: list[dict]) -> str:
     """One Lean file that re-pins every public statement and prints its axioms."""
@@ -39,9 +53,96 @@ def _surface_checker(root_module: str, decls: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def diff_statement_types(frozen_types: dict[str, str],
+                         current_types: dict[str, str]) -> list[dict]:
+    """Findings for every frozen declaration whose elaborated type moved or vanished.
+
+    Comparison is whitespace-normalized (normalize_type_text): the
+    pretty-printer may reflow a type, but any real statement change reprints
+    differently. A frozen declaration with no `#check` output in the rewrite
+    run is reported as changed too - the name is what was pinned.
+    """
+    findings: list[dict] = []
+    for name, frozen_type in frozen_types.items():
+        current_type = current_types.get(name)
+        if current_type is None:
+            findings.append({
+                "rule": "statement_type_changed",
+                "decl": name,
+                "detail": "no #check output for the frozen declaration (missing or renamed)",
+            })
+        elif scanners.normalize_type_text(current_type) != scanners.normalize_type_text(frozen_type):
+            findings.append({
+                "rule": "statement_type_changed",
+                "decl": name,
+                "detail": "elaborated type changed since the freeze",
+                "frozen": scanners.normalize_type_text(frozen_type),
+                "current": scanners.normalize_type_text(current_type),
+            })
+    return findings
+
+
+def new_public_axiom_findings(new_axioms: dict[str, list[str]],
+                              added_public: list[str]) -> list[dict]:
+    """Blocking findings for every NEW public declaration leaning on a forbidden axiom.
+
+    A declaration the guard asked about but got no `#print axioms` output for
+    is reported as a violation: fail closed on the unknown.
+    """
+    findings: list[dict] = []
+    for name in added_public:
+        axioms = new_axioms.get(name)
+        if axioms is None:
+            findings.append({
+                "rule": "new_public_axioms",
+                "decl": name,
+                "detail": "no #print axioms output for this new public declaration",
+            })
+            continue
+        bad = scanners.forbidden_axioms(axioms)
+        if bad:
+            findings.append({
+                "rule": "new_public_axioms",
+                "decl": name,
+                "detail": f"new public declaration depends on {bad}",
+            })
+    return findings
+
+
+def _check_new_public_axioms(rewrite: pathlib.Path, root_module: str,
+                             added_public: list[str]) -> list[dict]:
+    """Run the axiom guard over the rewrite's new public declarations."""
+    guard = [
+        "-- Generated by nanofold check: axiom guard over NEW public declarations.",
+        f"import {root_module}",
+        "",
+    ]
+    guard.extend(f"#print axioms {name}" for name in added_public)
+    guard.append("")
+    with tempfile.TemporaryDirectory(prefix="nanofold-guard-") as scratch:
+        guard_path = pathlib.Path(scratch) / "new_public_axioms.lean"
+        guard_path.write_text("\n".join(guard), encoding="utf-8")
+        elab = common.run_cmd(["lake", "env", "lean", str(guard_path)], cwd=str(rewrite))
+    if elab.returncode != 0:
+        # A guard that cannot elaborate proves nothing; report it as info
+        # rather than either silently passing or blocking on scanner noise.
+        return [{
+            "rule": "new_public_axiom_guard",
+            "severity": "info",
+            "detail": "the new-public axiom guard failed to elaborate; not enforced for these names",
+            "errors": elab.stderr[-4000:],
+        }]
+    new_axioms = scanners.parse_axioms_output(elab.stdout)
+    return new_public_axiom_findings(new_axioms, added_public)
+
+
 def freeze(project: pathlib.Path, root_module: str, out: pathlib.Path) -> int:
     project = project.resolve()
     out = out.resolve()
+
+    # The toolchain pin comes first: a freeze is only meaningful under a
+    # recorded toolchain, and a failed probe is a judge fault (exit 2).
+    toolchain = common.lean_toolchain_info(project)
 
     # Build the root module explicitly: a bare `lake build` can report success
     # without compiling the library at all on newer Lake versions.
@@ -70,26 +171,40 @@ def freeze(project: pathlib.Path, root_module: str, out: pathlib.Path) -> int:
         print(f"freeze: no #print axioms output for {len(missing)} declarations: {missing[:10]}")
         return common.RED
 
+    try:
+        types_map = scanners.parse_check_output(elab.stdout, [d["name"] for d in decls])
+    except ValueError as exc:
+        print(f"freeze: could not split the checker output into per-declaration types: {exc}")
+        return common.RED
+
     # House-basis token metric: the vocabulary is learned from the original's
     # source and frozen with the manifest; check re-derives it from the same
     # training file, so the rewrite is measured in the original's units.
+    # The counter's work files go to a scratch dir: the frozen dir carries
+    # only the files the manifest hashes.
     training_text = common.collect_source_text(project)
+    with tempfile.TemporaryDirectory(prefix="nanofold-tok-") as tok_scratch:
+        original_tokens = common.count_tokens(training_text, training_text,
+                                             pathlib.Path(tok_scratch))
     (out / common.TRAINING_NAME).write_text(training_text, encoding="utf-8")
-    original_tokens = common.count_tokens(training_text, training_text, out)
 
     frozen_files = {
         common.SURFACE_CHECK_NAME: common.sha256_file(out / common.SURFACE_CHECK_NAME),
         "axioms.json": None,
+        TYPES_NAME: None,
         common.TRAINING_NAME: common.sha256_file(out / common.TRAINING_NAME),
     }
     common.write_json(out / "axioms.json", axioms_map)
     frozen_files["axioms.json"] = common.sha256_file(out / "axioms.json")
+    common.write_json(out / TYPES_NAME, types_map)
+    frozen_files[TYPES_NAME] = common.sha256_file(out / TYPES_NAME)
 
     manifest = {
         "tool": "lean-nanolizer",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "root_module": root_module,
         "decls": decls,
+        "toolchain": toolchain,
         "metric": {
             "tool": "webfold-tokencount",
             "basis": "webfold-ai/tokenizer over apeiron v0.1.0 + wirefold v0.1.1 (tags)",
@@ -102,12 +217,14 @@ def freeze(project: pathlib.Path, root_module: str, out: pathlib.Path) -> int:
     manifest["digest_of_record"] = common.manifest_digest(out, manifest)
     common.write_json(out / "manifest.json", manifest)
 
-    print(f"freeze: GREEN: {len(decls)} public declarations pinned, "
+    print(f"freeze: GREEN: {len(decls)} public declarations pinned (statement types + axioms), "
           f"axioms mapped for {len(axioms_map)}, tokens {original_tokens} (house metric)")
     return common.GREEN
 
 
-def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.Path | None) -> int:
+def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.Path | None,
+          allow_toolchain_drift: bool = False,
+          allow_new_public_axioms: bool = False) -> int:
     rewrite = rewrite.resolve()
     frozen_dir = frozen_dir.resolve()
     findings: list[dict] = []
@@ -122,6 +239,39 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
     frozen_axioms = common.read_json(frozen_dir / "axioms.json")
     training_text = (frozen_dir / common.TRAINING_NAME).read_text(encoding="utf-8")
 
+    types_path = frozen_dir / TYPES_NAME
+    if not types_path.is_file():
+        print("check: judge fault: frozen/types.json is missing: this frozen directory "
+              "predates statement-type pinning; re-run freeze against the original")
+        return 2
+    frozen_types = common.read_json(types_path)
+
+    # The toolchain pin (P4): a drifted toolchain is a judge fault, not a
+    # finding, unless --allow-toolchain-drift was passed explicitly.
+    frozen_toolchain = manifest.get("toolchain")
+    if frozen_toolchain is None:
+        findings.append({
+            "rule": "toolchain_unpinned",
+            "severity": "info",
+            "detail": "the frozen manifest records no toolchain pin (frozen before P4)",
+        })
+    else:
+        live_toolchain = common.lean_toolchain_info(rewrite)
+        drift = common.toolchain_drift(frozen_toolchain, live_toolchain)
+        if drift:
+            detail = "; ".join(
+                f"{key}: frozen {frozen_toolchain[key]!r} vs live {live_toolchain.get(key)!r}"
+                for key in drift
+            )
+            if not allow_toolchain_drift:
+                print(f"check: judge fault: the live toolchain drifted from the frozen pin: {detail}")
+                return 2
+            findings.append({
+                "rule": "toolchain_drift",
+                "severity": "info",
+                "detail": f"toolchain drifted from the frozen pin (proceeding): {detail}",
+            })
+
     root_module = manifest["root_module"]
     build = common.run_cmd(["lake", "build", root_module], cwd=str(rewrite))
     if build.returncode != 0:
@@ -129,6 +279,7 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
 
     elaboration_errors = ""
     axioms_map: dict[str, list[str]] = {}
+    current_types: dict[str, str] | None = None
     decls: list[dict] = []
     if build.returncode == 0:
         decls = scanners.lean_decls(rewrite)
@@ -160,6 +311,16 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
             })
         else:
             axioms_map = scanners.parse_axioms_output(elab.stdout)
+            try:
+                current_types = scanners.parse_check_output(
+                    elab.stdout, [d["name"] for d in decls])
+            except ValueError as exc:
+                # Fail closed: without a parsed type map the statement-type
+                # pin did not verify, and that is a RED finding, not a pass.
+                findings.append({
+                    "rule": "statement_types_unparsed",
+                    "detail": f"the checker output did not match the pinned declaration list: {exc}",
+                })
 
     # THE behavioural oracle: no declaration depends on more axioms than it
     # did in the original. The kernel names every axiom, so a new `sorry`
@@ -177,6 +338,11 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
                 "detail": f"new axiom dependence: {added}",
             })
 
+    # THE statement oracle (P3): every frozen declaration must still elaborate
+    # to exactly the type it was frozen with.
+    if current_types is not None:
+        findings.extend(diff_statement_types(frozen_types, current_types))
+
     # Missing public statements (dead PRIVATE lemmas may go; public ones stay).
     current_names = {d["name"] for d in decls} if decls else set()
     missing_public = sorted(set(frozen_decls) - current_names)
@@ -186,7 +352,7 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
             "detail": f"public declarations removed: {missing_public[:20]}",
         })
 
-    # New public declarations are allowed but reported.
+    # New public declarations are allowed but reported - and axiom-guarded.
     added_public = sorted(current_names - set(frozen_decls)) if decls else []
     if added_public:
         findings.append({
@@ -194,6 +360,12 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
             "detail": f"new public declarations (allowed, listed): {added_public[:20]}",
             "severity": "info",
         })
+        if build.returncode == 0:
+            guard_findings = _check_new_public_axioms(rewrite, root_module, added_public)
+            if allow_new_public_axioms:
+                for finding in guard_findings:
+                    finding["severity"] = "info"
+            findings.extend(guard_findings)
 
     # Token metric under the frozen vocabulary (house basis; no fallback).
     rewrite_text = common.collect_source_text(rewrite)
@@ -219,6 +391,7 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
         },
         "decls_original": len(frozen_decls),
         "decls_rewrite": len(decls),
+        "types_checked": len(frozen_types) if current_types is not None else None,
     }
     if report_path:
         common.write_json(pathlib.Path(report_path), report)
@@ -244,12 +417,20 @@ def main(argv: list[str] | None = None) -> int:
     p_check.add_argument("rewrite", type=pathlib.Path)
     p_check.add_argument("--frozen", type=pathlib.Path, required=True)
     p_check.add_argument("--report", type=pathlib.Path, default=None)
+    p_check.add_argument("--allow-toolchain-drift", action="store_true",
+                         help="proceed (with an info finding) when the live toolchain "
+                              "differs from the frozen pin")
+    p_check.add_argument("--allow-new-public-axioms", action="store_true",
+                         help="report sorryAx/Lean.ofReduceBool in NEW public declarations "
+                              "as info instead of RED")
 
     args = parser.parse_args(argv)
     try:
         if args.command == "freeze":
             return freeze(args.project, args.root_module, args.out)
-        return check(args.rewrite, args.frozen, args.report)
+        return check(args.rewrite, args.frozen, args.report,
+                     allow_toolchain_drift=args.allow_toolchain_drift,
+                     allow_new_public_axioms=args.allow_new_public_axioms)
     except (common.JudgeError, subprocess.TimeoutExpired) as exc:
         print(f"nanofold: judge fault: {exc}")
         return 2

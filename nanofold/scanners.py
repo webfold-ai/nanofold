@@ -39,6 +39,14 @@ RUST_PUB_FN_RE = re.compile(
 # Aeneas-generated Lean signatures: `def name ...` in the generated file.
 AENEAAS_DEF_RE = re.compile(r"^\s*def\s+([A-Za-z_][A-Za-z0-9_'!]*)", re.M)
 
+# A leading diagnostic header some Lean versions put on the message's first line,
+# e.g. `path:line:col: information: <message>`.
+CHECK_HEADER_RE = re.compile(r"^\S+:\d+:\d+:\s+(?:information|info):\s?")
+
+# Axioms the judge never allows in a new public declaration: a `sorry` proof
+# (sorryAx) or a `native_decide` step (Lean.ofReduceBool).
+FORBIDDEN_AXIOMS = ("Lean.ofReduceBool", "sorryAx")
+
 
 def lean_decls(root: pathlib.Path) -> list[dict]:
     """Public declarations discovered by scan: [{name, kind, file}].
@@ -80,19 +88,32 @@ def lean_decls(root: pathlib.Path) -> list[dict]:
 
 
 def rust_scan_counts(root: pathlib.Path) -> dict:
-    """unsafe / extern / public-fn counts over *.rs (excluding target/)."""
+    """unsafe / extern / public-fn counts over *.rs (excluding target/).
+
+    The unsafe/extern counts also land per file, so a rewrite that relocates
+    unsafe code stays visible in the report even when the totals do not move.
+    """
     unsafe = 0
     extern = 0
     pub_fns: set[str] = set()
+    per_file: dict[str, dict[str, int]] = {}
     for path in sorted(root.rglob("*.rs")):
         rel = pathlib.PurePath(str(path.relative_to(root)))
         if "target" in rel.parts:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        unsafe += len(RUST_UNSAFE_RE.findall(text))
-        extern += len(RUST_EXTERN_RE.findall(text))
+        file_unsafe = len(RUST_UNSAFE_RE.findall(text))
+        file_extern = len(RUST_EXTERN_RE.findall(text))
+        unsafe += file_unsafe
+        extern += file_extern
         pub_fns.update(RUST_PUB_FN_RE.findall(text))
-    return {"unsafe": unsafe, "extern": extern, "pub_fns": sorted(pub_fns)}
+        per_file[str(rel)] = {"unsafe": file_unsafe, "extern": file_extern}
+    return {
+        "unsafe": unsafe,
+        "extern": extern,
+        "pub_fns": sorted(pub_fns),
+        "per_file": per_file,
+    }
 
 
 # --- Lean elaborator output parsing -------------------------------------------
@@ -127,3 +148,61 @@ def parse_check_names(checker_text: str) -> list[str]:
         if stripped.startswith("#print axioms "):
             names.append(stripped[len("#print axioms "):].strip())
     return names
+
+
+def normalize_type_text(text: str) -> str:
+    """Whitespace-insensitive form of an elaborated type for comparison.
+
+    The pretty-printer may reflow or indent a type; a real statement change
+    always reprints differently.
+    """
+    return " ".join(text.split())
+
+
+def parse_check_output(elab_output: str, names: list[str]) -> dict[str, str]:
+    """The `#check @Name` outputs of a surface checker, keyed by declaration.
+
+    The checker pins one `#check` and one `#print axioms` per declaration, in
+    the same order, so the axiom lines delimit the check blocks: the lines
+    between one axiom line and the next are the next declaration's printed
+    type (long types wrap across lines). A block that does not start with the
+    expected declaration name, or a block count that disagrees with the pin
+    list, raises ValueError - the caller decides whether that is a fault or a
+    finding.
+    """
+    types: dict[str, str] = {}
+    index = 0
+    block: list[str] = []
+    for line in elab_output.splitlines():
+        stripped = line.strip()
+        if AXIOMS_DEPENDS_RE.search(stripped) or AXIOMS_NONE_RE.search(stripped):
+            if block:
+                types[names[index]] = "\n".join(block)
+                index += 1
+                block = []
+            continue
+        if not stripped:
+            continue
+        if index >= len(names) and not block:
+            raise ValueError("more #check output than pinned declarations")
+        header = CHECK_HEADER_RE.match(stripped)
+        if header:
+            stripped = stripped[header.end():].strip()
+            if not stripped:
+                continue
+        if not block and not stripped.startswith(names[index]):
+            raise ValueError(
+                f"#check output out of order: expected {names[index]}, got {stripped!r}"
+            )
+        block.append(stripped)
+    if block:
+        types[names[index]] = "\n".join(block)
+        index += 1
+    if index != len(names):
+        raise ValueError(f"{len(names)} declarations pinned, {index} #check outputs found")
+    return types
+
+
+def forbidden_axioms(axiom_names: list[str]) -> list[str]:
+    """The never-allowed axioms a declaration depends on (sorry, native_decide)."""
+    return sorted(set(axiom_names) & set(FORBIDDEN_AXIOMS))

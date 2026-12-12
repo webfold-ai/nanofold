@@ -76,6 +76,76 @@ class AxiomOutputParsing(unittest.TestCase):
         self.assertEqual(scanners.parse_check_names(checker), ["foo", "bar"])
 
 
+class CheckOutputParsing(unittest.TestCase):
+    """The `#check @Name` outputs of a surface checker, delimited by axiom lines."""
+
+    def test_unprefixed_blocks(self):
+        # The exact shape `lake env lean` prints on the pinned toolchain:
+        # one type line per #check, one axiom line per #print axioms, in order.
+        out = (
+            "double : Nat → Nat\n"
+            "'double' does not depend on any axioms\n"
+            "double_double : ∀ (n : Nat), double (double n) = 4 * n\n"
+            "'double_double' depends on axioms: [propext, Quot.sound]\n"
+            "add_comm_nat : ∀ (a b : Nat), a + b = b + a\n"
+            "'add_comm_nat' does not depend on any axioms\n"
+        )
+        types = scanners.parse_check_output(out, ["double", "double_double", "add_comm_nat"])
+        self.assertEqual(types["double"], "double : Nat → Nat")
+        self.assertIn("∀ (n : Nat)", types["double_double"])
+        self.assertEqual(len(types), 3)
+
+    def test_prefixed_and_wrapped_blocks(self):
+        # A toolchain that prefixes diagnostics with a position, and a type
+        # that wraps onto a second line.
+        out = (
+            "probe.lean:3:0: information: double : Nat →\n"
+            "  Nat\n"
+            "\n"
+            "'double' does not depend on any axioms\n"
+            "probe.lean:5:0: information: double_double : Nat → Nat\n"
+            "\n"
+            "'double_double' depends on axioms: [propext]\n"
+        )
+        types = scanners.parse_check_output(out, ["double", "double_double"])
+        self.assertEqual(types["double"], "double : Nat →\nNat")
+        self.assertEqual(types["double_double"], "double_double : Nat → Nat")
+        self.assertEqual(
+            scanners.normalize_type_text(types["double"]), "double : Nat → Nat")
+
+    def test_empty_pin_list_is_clean(self):
+        self.assertEqual(scanners.parse_check_output("", []), {})
+        self.assertEqual(scanners.parse_check_output("\n\n", []), {})
+
+    def test_out_of_order_raises(self):
+        out = "'foo' does not depend on any axioms\nbar : Nat\n"
+        with self.assertRaises(ValueError):
+            scanners.parse_check_output(out, ["foo", "bar"])
+
+    def test_missing_blocks_raise(self):
+        out = "foo : Nat → Nat\n'foo' does not depend on any axioms\n"
+        with self.assertRaises(ValueError):
+            scanners.parse_check_output(out, ["foo", "bar"])
+
+    def test_extra_output_raises(self):
+        out = "foo : Nat → Nat\n'foo' does not depend on any axioms\nstray line\n"
+        with self.assertRaises(ValueError):
+            scanners.parse_check_output(out, ["foo"])
+
+
+class ForbiddenAxioms(unittest.TestCase):
+    def test_sorry_and_native_decide_flagged(self):
+        axioms = ["sorryAx", "propext"]
+        self.assertEqual(scanners.forbidden_axioms(axioms), ["sorryAx"])
+        self.assertEqual(
+            scanners.forbidden_axioms(["Lean.ofReduceBool"]), ["Lean.ofReduceBool"])
+
+    def test_clean_axioms_pass(self):
+        self.assertEqual(
+            scanners.forbidden_axioms(["propext", "Classical.choice", "Quot.sound"]), [])
+        self.assertEqual(scanners.forbidden_axioms([]), [])
+
+
 class RustScan(unittest.TestCase):
     def test_rust_counts(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -92,6 +162,30 @@ class RustScan(unittest.TestCase):
             self.assertEqual(counts["unsafe"], 2)  # fn keyword + block
             self.assertEqual(counts["extern"], 1)
             self.assertEqual(counts["pub_fns"], ["plain", "risky"])
+
+    def test_per_file_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            src = root / "src"
+            src.mkdir()
+            (src / "lib.rs").write_text("unsafe { 1 }\n", encoding="utf-8")
+            (src / "other.rs").write_text("pub fn clean() {}\n", encoding="utf-8")
+            counts = scanners.rust_scan_counts(root)
+            self.assertEqual(
+                counts["per_file"],
+                {"src/lib.rs": {"unsafe": 1, "extern": 0},
+                 "src/other.rs": {"unsafe": 0, "extern": 0}},
+            )
+
+    def test_target_dir_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            buried = root / "target" / "debug"
+            buried.mkdir(parents=True)
+            (buried / "generated.rs").write_text("unsafe { 1 }\n", encoding="utf-8")
+            counts = scanners.rust_scan_counts(root)
+            self.assertEqual(counts["unsafe"], 0)
+            self.assertEqual(counts["per_file"], {})
 
 
 if __name__ == "__main__":

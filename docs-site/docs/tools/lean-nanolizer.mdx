@@ -6,29 +6,33 @@ The judge for Lean 4 corpora: proof libraries, Aeneas proof files, Mathlib-depen
 
 | Check | How it judges |
 |---|---|
-| Public statements pinned | The freeze emits a checker file of `#check @name` + `#print axioms name` per public declaration; the elaborator rejects a rewrite that changed a type or removed a public statement. |
+| Public statements pinned by type | The freeze emits a checker file of `#check @name` + `#print axioms name` per public declaration, and captures every declaration's elaborated `Name : type` line into `frozen/types.json` (hashed into the manifest). At check, the same checker runs against the rewrite and every printed type is diffed against the freeze: a weakened conclusion, a changed argument or return type, a rename or removal — all surface as `statement_type_changed` (RED). `#check` alone would accept whatever type the rewrite has; the diff does not. |
 | `lake build` green | The rewrite must build. |
 | No new axiom dependence | The one behavioural oracle, and it is total: `#print axioms` is diffed per declaration, so a new `sorry` (sorryAx), a `native_decide` (Lean.ofReduceBool), and any other new axiom dependence surface by name. Fewer axioms are allowed; more are RED. |
+| New public declarations axiom-guarded | A declaration the freeze never saw gets its own `#print axioms` pass: `sorryAx` or `Lean.ofReduceBool` in a new public declaration is RED. `--allow-new-public-axioms` relaxes this to an info finding. |
+| Toolchain pinned | The freeze records the `lean-toolchain` file digest and `lean --version` in the manifest. At check, the live toolchain must match the pin or the judge exits 2 — the elaborated types and axiom output are toolchain-shaped, so the pin is what makes the type diff stable. `--allow-toolchain-drift` proceeds with an info finding. |
 
 ## Allowed rewrites
 
-Shorter proofs, merged lemmas, tactic golfing, removal of dead private lemmas. Public statements stay fixed. New public declarations are allowed and listed in the report.
+Shorter proofs, merged lemmas, tactic golfing, removal of dead private lemmas. Public statements stay fixed — their elaborated types are what is pinned. New public declarations are allowed and listed in the report, and must not lean on `sorry` or `native_decide`.
 
 ## Commands
 
 ```bash
 lean-nanolizer freeze path/to/original --root-module MyLib --out frozen/
 lean-nanolizer check path/to/rewrite --frozen frozen/ --report report.json
+lean-nanolizer check path/to/rewrite --frozen frozen/ --allow-toolchain-drift --allow-new-public-axioms
 ```
 
-`freeze` requires the original to build and elaborates the generated checker against it; a corpus whose checker cannot elaborate is not freezable and says so. `check` exits 0 (GREEN) or 1 (RED) and writes the JSON report when `--report` is given.
+`freeze` requires the original to build and elaborates the generated checker against it; a corpus whose checker cannot elaborate is not freezable and says so. `check` exits 0 (GREEN), 1 (RED), or 2 (judge fault: tampered frozen dir, missing `types.json`, or toolchain drift without the override flag) and writes the JSON report when `--report` is given.
 
 ## Author/judge separation
 
-The author works on its own branch and never edits `frozen/`. The manifest inside `frozen/` hashes every frozen file at freeze time; the judge recomputes that hash at check time and fails closed (exit 2) when the directory changed.
+The author works on its own branch and never edits `frozen/`. The manifest inside `frozen/` hashes every frozen file at freeze time — the checker, the axiom map, `types.json`, the training corpus; the judge recomputes that hash at check time and fails closed (exit 2) when the directory changed.
 
 ## Scope notes
 
 - The declaration scan is a regex pass over `*.lean` outside `.lake/`: `theorem`, `lemma`, `def`, `abbrev`, `instance`, `axiom`, `opaque`, with `private`/`protected` prefixes excluded from the frozen set. It finds what to pin; it never judges behaviour — the kernel does that.
 - Namespaced projects pin their public names as written; the checker file imports the root module named at freeze time (`--root-module`).
 - The token metric counts source files with tests, fixtures, docs and examples excluded, using the house token counter (`nanofold/tools/tokencount` over webfold-ai/tokenizer, which stands on apeiron v0.1.0 + wirefold v0.1.1 by tag). The vocabulary is learned from the original's source and frozen with the manifest, so a rewrite is measured in the original's units; there is no third-party tokenizer and no fallback.
+- Frozen directories carry format version `0.2.0` (statement-type pinning). A frozen directory from an earlier freeze is refused with a judge fault; re-run `freeze` against the original.
