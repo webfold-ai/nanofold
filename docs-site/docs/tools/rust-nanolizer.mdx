@@ -6,11 +6,16 @@ The judge for safe, sequential Rust crates — the subset [Aeneas](https://githu
 
 | Check | How it judges |
 |---|---|
-| Clean re-extraction | The rewrite must pass through the same `charon` → `aeneas` pipeline. |
+| Clean re-extraction | The rewrite must pass through the same `charon` → `aeneas` pipeline — which runs on a scratch copy of the rewrite, so the crate tree is never written to and no stale in-tree artifacts are read. |
+| Extraction is not empty | An extraction that succeeds but yields no Lean definitions is `extraction_empty` (RED): an empty extraction proves nothing. |
 | Public surface | Every frozen public fn must appear in the rewrite's generated Lean encoding. |
-| Test suite carried and green | The test files are hashed at freeze time; a changed or missing test file is a RED before the suite even runs, and `cargo test` must pass. |
-| No new `unsafe` / `extern` | Scan baseline over `*.rs` — the one text-based counter, because the extraction oracle does not surface additions to carried unsafe code; reading safety from the LLBC is the kernel-level refinement for a later version. |
-| Existing Aeneas proofs stay valid | When the original crate carries Aeneas proofs, the rewrite's extraction must keep them elaborating — the strongest oracle in the pipeline. |
+| Test suite carried and green | The test files are hashed at freeze time; a changed or missing test file is a RED before the suite even runs. `cargo test` runs in an isolated scratch copy with a scratch `--target-dir`, so a stale in-tree `target/` can neither serve old artifacts nor gain new ones. |
+| No new `unsafe` / `extern` | Scan baseline over `*.rs` — the one text-based counter, because the extraction oracle does not surface additions to carried unsafe code; reading safety from the LLBC is the kernel-level refinement for a later version. The report carries the per-file table next to the totals, so a rewrite that relocates unsafe code at net zero stays visible. |
+| Toolchain pinned | The freeze records the rustc release/commit/host, `cargo --version`, and the Charon and Aeneas version strings in the manifest. At check, the live toolchain must match the pin or the judge exits 2; `--allow-toolchain-drift` proceeds with an info finding. |
+
+## Extraction hygiene
+
+Charon and Aeneas write the `.llbc` and the generated `.lean` files into whatever tree they run in. The judge therefore never runs them in the real tree: extraction happens on a scratch copy, the artifacts are moved out of the copy, and the copy is deleted. The crate tree is byte-identical after `freeze` and after `check` (`git status --porcelain` clean), and the token metric counts source text collected before any extraction — generated Lean never inflates the count.
 
 ## Carried code
 
@@ -21,9 +26,10 @@ Code Charon cannot process (unsafe blocks, concurrency) is carried over unchange
 ```bash
 rust-nanolizer freeze path/to/crate --out frozen/
 rust-nanolizer check path/to/rewrite --frozen frozen/ --report report.json
+rust-nanolizer check path/to/rewrite --frozen frozen/ --allow-toolchain-drift
 ```
 
-Charon and Aeneas must be on `PATH` (or use the team's pinned install). `check` exits 0 (GREEN) or 1 (RED).
+Charon and Aeneas must be on `PATH` (or use the team's pinned install). `check` exits 0 (GREEN), 1 (RED), or 2 (judge fault: tampered frozen dir, or toolchain drift without the override flag).
 
 ## Equivalence, two depths
 

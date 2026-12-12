@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nanofold"
-version = "0.1.0"
+version = "0.2.0"
 description = "Frozen-check judges for agent-driven code shrinkage: Lean 4 corpora and Rust crates (Charon/Aeneas)"
 readme = "README.md"
 requires-python = ">=3.11"

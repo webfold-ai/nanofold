@@ -1,5 +1,5 @@
 """Shared helpers for the nanofold judges: house-basis token metric, hashing,
-run dirs, reports.
+run dirs, reports, toolchain pins.
 
 Conventions follow NVlabs/nanolize (Apache-2.0): work lands in a nanolize-runs/
 directory outside the checkouts, and the judge decides from its own
@@ -15,6 +15,11 @@ Two things come from the house basis instead of third parties:
   in the metric.
 - The Lean oracle is the kernel itself (see lean_tool); no text-pattern gate
   stands between the author and the elaborator.
+
+The toolchain pins (lean_tool/rust_tool) record what each track freezes under -
+the lean-toolchain file digest and `lean --version` on the Lean track, the
+rustc/cargo/charon/aeneas versions on the Rust track - and check fails closed
+when the live toolchain no longer matches the frozen pin.
 """
 
 from __future__ import annotations
@@ -51,6 +56,7 @@ TOKENIZER_BIN = os.environ.get("WEBFOLD_TOKENCOUNT", "webfold-tokencount")
 PROC_TIMEOUT_BUILD = 3600
 PROC_TIMEOUT_EXTRACT = 3600
 PROC_TIMEOUT_TOKENS = 600
+PROC_TIMEOUT_PROBE = 60
 
 
 class JudgeError(RuntimeError):
@@ -153,7 +159,10 @@ def manifest_digest(frozen_dir: pathlib.Path, manifest: dict) -> str:
 
 def verify_frozen_integrity(frozen_dir: pathlib.Path) -> dict:
     """Recompute the recorded digest; raise JudgeError on any mismatch."""
-    manifest = read_json(frozen_dir / "manifest.json")
+    manifest_path = frozen_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise JudgeError(f"no manifest at {manifest_path}: not a nanofold frozen directory")
+    manifest = read_json(manifest_path)
     recorded = manifest.get("digest_of_record")
     if not recorded:
         raise JudgeError("frozen/manifest.json carries no digest_of_record: not a nanofold freeze")
@@ -164,6 +173,57 @@ def verify_frozen_integrity(frozen_dir: pathlib.Path) -> dict:
             "(the author must never edit frozen/); re-run freeze against the original"
         )
     return manifest
+
+
+def probe_cmd(cmd: list[str], cwd: str | None = None) -> str:
+    """One toolchain version probe: stripped stdout. A failed probe is a judge fault."""
+    try:
+        proc = run_cmd(cmd, cwd=cwd, timeout=PROC_TIMEOUT_PROBE)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise JudgeError(f"toolchain probe failed ({' '.join(cmd)}): {exc}") from exc
+    if proc.returncode != 0:
+        raise JudgeError(
+            f"toolchain probe failed ({' '.join(cmd)}) rc={proc.returncode}: {proc.stderr[-500:]}"
+        )
+    return proc.stdout.strip()
+
+
+def lean_toolchain_info(project: pathlib.Path) -> dict:
+    """What the Lean track pins: the lean-toolchain file digest + `lean --version`.
+
+    The probe runs in the project directory, so elan resolves the same pinned
+    toolchain the build itself uses.
+    """
+    info = {"lean_version": probe_cmd(["lean", "--version"], cwd=str(project))}
+    pin = project / "lean-toolchain"
+    info["lean_toolchain_sha256"] = sha256_file(pin) if pin.is_file() else None
+    return info
+
+
+def rust_toolchain_info(crate: pathlib.Path) -> dict:
+    """What the Rust track pins: rustc release/commit/host, cargo, charon, aeneas.
+
+    The probes run in the crate directory, so rustup resolves the same
+    toolchain a build there would use.
+    """
+    pairs: dict[str, str] = {}
+    for line in probe_cmd(["rustc", "-vV"], cwd=str(crate)).splitlines():
+        if ":" in line:
+            key, value = line.split(":", 1)
+            pairs[key.strip()] = value.strip()
+    return {
+        "rustc_release": pairs.get("release"),
+        "rustc_commit_hash": pairs.get("commit-hash"),
+        "rustc_host": pairs.get("host"),
+        "cargo_version": probe_cmd(["cargo", "--version"], cwd=str(crate)),
+        "charon_version": probe_cmd(["charon", "version"], cwd=str(crate)),
+        "aeneas_version": probe_cmd(["aeneas", "-version"], cwd=str(crate)),
+    }
+
+
+def toolchain_drift(frozen: dict, live: dict) -> list[str]:
+    """The pin keys whose recorded value no longer matches the live probe (sorted)."""
+    return sorted(key for key in frozen if frozen[key] != live.get(key))
 
 
 def write_report(path: pathlib.Path, payload: dict) -> int:
