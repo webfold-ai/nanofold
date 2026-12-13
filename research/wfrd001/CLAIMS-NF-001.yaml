@@ -1,0 +1,668 @@
+# CLAIMS-NF-001.yaml — pre-registered claim register for the Nanofold WF-RD-001 package.
+#
+# Written BEFORE the first counted run (G2-004, EXP-001). Every row below is
+#   hypothesis  — a prediction with its falsifier (needs `boundary` + `needed`, per the
+#                 same C4 rule tools/paper_claims_gate.py applies to rows outside
+#                 measured/cited/proved);
+#   design      — an architecture/boundary claim that needs measurement;
+#   cited       — someone else's number, with exact provenance; the paper may only say
+#                 "reported by X", never "we measured".
+# No row is `measured`: no counted run of X-NF-001 exists yet. Measurement cells in the
+# paper stay "[PENDING: X-NF-001 counted run]" (CREATE-009/G4R-001 discipline).
+#
+# Schema mirrors webfold-research paper/CLAIMS.yaml as
+# parsed by tools/paper_claims_gate.py: REQUIRED per row = id, quantity, ours, baseline,
+# control, receipt, status; non-PASS_STATUS rows need `boundary` and `needed`.
+# Pass/fail thresholds live here once (one home per fact, PKG-005); experiment.yaml links
+# the primary target under `target` (PKG-007) and does not restate it.
+#
+# Confidence: LOW | MODERATE | HIGH, Webfold scale, basis stated (G2-005).
+# Likelihood: one ICD 203 term per prediction row (G2-008); never combined with a
+# confidence word in one sentence anywhere (G2-009) — the approved_wording fields obey this.
+
+meta:
+  package: nanofold-research/wfrd001 (WF-RD-001 G0-G2 pre-G3 package; artifacts home)
+  problem: P-NF-001
+  technical_case: A-TECH-NF-001
+  customer_case: A-PRFAQ-NF-001
+  ach: A-ACH-NF-001
+  insight: I-NF-001
+  exams: [X-NF-001, X-NF-002, X-NF-003]
+  evidence: evidence/X-NF-001/
+  gate_compatibility: checked against webfold-research tools/paper_claims_gate.py rules
+    (C1 schema; C4 boundary/needed) by tools/validate-claims-nf001.py in this package
+  status_rule: a row becomes `measured` only via the ledger's promotion rule from counted
+    run records (PKG-020, PKG-011); an agent never promotes its own conclusion (AUTO-005,
+    AUTO-006)
+  owner_decisions:
+    e783: >-
+      strictly internal/private (no public flip, no external publication) — recorded
+      2026-12-12 in GATE-READINESS.md, G1-customer-case-A-PRFAQ-NF-001.md, and the
+      paper.md header
+    e825: >-
+      primary model zai/glm-5.4 for every arm; dual cost accounting (exact tokens input,
+      output, cached, total + turns + wall time primary; nominal USD annotated "personal
+      coding subscription — different variable cost"); apeiron elevated to the
+      centerpiece empirical target (826 real .lean files plus real Rust/Charon/Aeneas
+      extractions) — recorded 2026-12-12 in protocol.md, experiment.yaml, HANDOFF.md,
+      paper.md section 7
+  harness_readiness: >-
+    gates P3, P4, P5, P7, P8, P10 implemented and verified in webfold-ai/nanofold#1
+    (PRIVATE, commit 7e69281; 43/43 pytest + 25/25 e2e PASS on the verification host,
+    pinned Charon 0.1.254 + Aeneas 505b6ca3), 2026-12-12; remaining gates P1, P2, P6,
+    P9, P11 and this package's acceptance of the patch stay open for the tag decision
+  measured_pilots: >-
+    pre-tag pilot receipts delivered 2026-12-12 (none counted, PKG-011/ROLE-011),
+    compiled into evidence/X-NF-001/RESULTS.md by tools/compile_results.py (5/5
+    receipts PRESENT, SHA256 per receipt): E1 lean calibration (sensitivity 16/16,
+    false-RED 0/12) and 4-file apeiron panel shrinkage (cl100k: -66.3, -62.5, -17.2,
+    -2.2 percent on the judge-in-the-loop arms; blind arm RED on the two small files
+    via the corpus's own gates) at model zai/glm-5.4; E2 apeiron scalar-unit
+    calibration (carried-tests judge 5/8, nanolizer sound rules 6/8, false-RED 0/5,
+    sequestered oracle uniquely catches the two boundary mutants), arms A/B/C
+    (-61.5/-59.0/-62.0 percent house tokens; B pipeline-RED post hoc — the tests-only
+    judge is blind to extraction boundaries), boundary sweep (whole-crate charon OOM at
+    21.6 GB RSS, no working module-scope flag at the pin, scalar unit FULL_GREEN = 0.17
+    percent of LoC standalone), pilot X-A (the published 0.50x worst case does NOT
+    reproduce: 0.906 measured; tokens -63.9 percent cl100k full; zero differential
+    divergence), pilot X-B (GAT issues still open upstream; boundary not expected to
+    move at HEAD). E2's runtime model header reported zai/glm-5.3-flash against the
+    pinned zai/glm-5.4 — recorded as received and flagged ≠pin. No register row is
+    promoted by these pilots (AUTO-005): promotion is the ledger's, from counted run
+    records, approved by a person (PKG-020, PKG-011, ROLE-004)
+
+preregistered:
+  - id: C-NF-001
+    suite: X-NF-001 (evidence/X-NF-001), all arms, all three suites
+    data_provenance: SEQUESTERED-ORACLE-NF-001 (held-out property families; dev seeds disjoint from 5 scoring seeds)
+    quantity: >-
+      sequestered-oracle semantic-regression detection, as mutation-detection rate on
+      held-out property suites plus kernel tier and runtime tier findings, per arm
+    ours: not run as a counted run
+    baseline: >-
+      the nanolize-incumbent arm (protocol §2 arm 2): the FULL deployed incumbent judge —
+      adapted checks + knock-out validation + test-designer gap-fill checks on public
+      interfaces + hidden sentinels + content-hash binding, exactly as published
+      (`arXiv:2612.10354v1`, read in full) — on identical rewrites, identical seeds,
+      identical frozen suites, same harness; the nanolize-carried-tests arm (arm 3) is
+      the ablation that isolates the designed-check contribution. No strawman: the
+      incumbent is measured at its published strength, and C-NF-006 reads the
+      knock-out-calibrated suite (H-ALT-1's strongest form)
+    baseline_verdict: LIKE-FOR-LIKE by construction once tagged; the comparison is void on any seed or bytes divergence
+    control: >-
+      the raw-agent control arm (no frozen judge; same model, same budget) and the oracle
+      calibration stage — sensitivity at or above 90 percent with an authorship-separated
+      machine-generated mutant set AND specificity (false-RED rate at or below 5 percent
+      on 20 or more semantics-preserving transformations) — either bound failing faults
+      the oracle (R-NF-1)
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      evidence/X-NF-001/protocol.md is a draft; no protocol tag exists (PKG-010); no
+      counted run exists; every number the paper will report here is
+      [PENDING: X-NF-001 counted run].
+    needed: >-
+      The protocol tagged X-NF-001-protocol-v1 after the human G2 decision; harness gates
+      P1-P11 green (statement pinning P3, toolchain digests P4, source-token counting P5,
+      empty-encoding guard P8); oracle calibration report showing BOTH the sensitivity
+      bound (>= 90 percent) and the specificity bound (<= 5 percent false-RED) with the
+      independence audit; then 5 scoring seeds (MEAS-021) with at least 3 repeats
+      (ROLE-007) recorded as iotadb.experiment/1 run records (PKG-020).
+    pass: >-
+      nanofold arm minus nanolize-incumbent arm, 5-seed median mutation-detection rate on
+      the sequestered oracle, is at least +30 percentage points, with the nanofold arm at
+      or above 90 percent absolute and the oracle's measured false-RED rate at or below
+      5 percent on the semantics-preserving panel, at total token cost within the per-task
+      cap (experiment.yaml target: max_cost_per_task_usd)
+    fail: >-
+      median lift below +10 percentage points, or any nanofold-arm verdict that a later
+      audit shows false (R-NF-3), or calibration failure on either bound (R-NF-1)
+    between_pass_and_fail: 10 to 30 points inclusive is INCONCLUSIVE; the claim stays hypothesis and re-runs only with a new decision record
+    exam: X-NF-001
+    sequestered_data: held-out property families scored on the 5 held-out seeds; never shown to any rewriting agent
+    competing_hypotheses: [H-ALT-1, H-ALT-2]
+    stop_condition: R-NF-1 (oracle too weak), R-NF-3 (false GREEN), R-NF-5 (budget cap)
+    confidence: MODERATE
+    confidence_basis: mechanism-level evidence E-1, E-3, E-11, E-12 in A-ACH-NF-001; lift size genuinely unsettled because H-ALT-1 is a roughly even chance
+    likelihood: likely
+    recheck_triggers:
+      - "M-1 (RESOLVED 2026-12-12: full read confirms nanolize measures no held-out behavioral regression — lift premise verified against the primary source; no threshold re-argument needed)"
+      - "M-2: Charon/Aeneas upgraded past pin b104e24/505b6ca3, boundary re-measured"
+      - "M-5: tokencount vocabulary or tokenizer tag changes (token-basis rows re-baselined)"
+      - "M-6: model-version change — re-run 10 raw-agent tasks and the full scoring on harvested bugs (added by Review 3)"
+    approved_wording:
+      technical: >-
+        On the X-NF-001 sequestered oracle, the stratified judge detected [PENDING:
+        X-NF-001 counted run] percentage points more injected semantic mutants than the
+        frozen-test judge at [PENDING] total token cost per task. We take no measurement
+        yet; this row is a pre-registration.
+      public: >-
+        We are testing whether a judge that pins formal statements and properties catches
+        agent rewrites that test suites pass. No result exists yet.
+    forbidden_in_abstract: ["prevents silent semantic drift", "+30 percentage points", "30 percentage point lift"]
+
+  - id: C-NF-002
+    suite: X-NF-001 Suite 1 and Suite 2, extractable Rust cores (carved offset_tracker, batch, retry, grpc_codec; apeiron extractable Rust per owner decision e825, 2026-12-12; httparse; telos-window anchor; httparse-nano stays the Nanolize parity anchor via pilot X-A)
+    data_provenance: SEQUESTERED-ORACLE-NF-001
+    quantity: >-
+      source-token reduction (house basis, tokencount, frozen vocabulary; cl100k_base
+      side-band) at all-oracle-tier GREEN, per core
+    ours: not run as a counted run
+    baseline: >-
+      the nanolize-incumbent arm on the same cores, same model and budget; its published
+      httparse run ($58.73, read in full) is cited separately (CB-NF-001), not mixed into
+      this row
+    control: >-
+      byte-identical carried test requirement and clean re-extraction (Charon and Aeneas
+      must succeed on the rewrite) — either failing falsifies the GREEN; the runtime
+      tolerance is frozen before the tag so shrink cannot purchase GREEN with slowdown
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      draft protocol, no tag, no counted run; the token metric defect (counts Aeneas
+      artifacts) is a known open defect, fix P5, blocking counted runs.
+    needed: >-
+      P5 landed and accepted (tokens equal a manual count of source-only files); frozen
+      manifest digests verified; 5 seeds; median across cores reported with spread (MEAS-023).
+    pass: >-
+      median source-token reduction of at least 25 percent across extractable cores with
+      every oracle tier green and spbench runtime within the frozen tolerance
+    fail: >-
+      median reduction under 10 percent, or any oracle-tier finding suppressed, or a
+      runtime regression beyond tolerance passed as green (that is a judge fault, R-NF-3)
+    exam: X-NF-001
+    sequestered_data: held-out property families; frozen runtime benchmark scenarios
+    competing_hypotheses: [H-ALT-1, H-ALT-2]
+    stop_condition: R-NF-3, R-NF-7
+    note: >-
+      Folded into the same counted runs as C-NF-007 (Review 1, cluster C): the pinning
+      cost is the cost read of these runs against the incumbent arm, never separately
+      scheduled. Artifact-axis columns (LLBC bytes, .text bytes, build wall time) ride
+      the same runs per protocol §4 item 4.
+    pilot_receipt_evidence: >-
+      pre-tag pilot (2026-12-12, none counted): one real extractable unit (apeiron
+      scalar) shrank -59.0 percent under a carried-tests-only judge (pipeline-RED post
+      hoc — aeneas rc=1 on a fn-pointer helper) and -62.0 percent under the pipeline
+      judge, oracle 11/11, runtime within 7 percent of baseline. Panel-of-one evidence;
+      this row's multi-core claim stays unmeasured.
+    confidence: MODERATE
+    confidence_basis: nanolize's published httparse shrink shows large reductions are attainable (cited, CB-NF-001); our tier cost is unmeasured
+    likelihood: likely
+    recheck_triggers:
+      - "M-2: pin upgrade changes the extractable set"
+      - "M-5: tokenizer basis change"
+    approved_wording:
+      technical: >-
+        On extractable cores, the nanofold arm reduced source tokens by [PENDING:
+        X-NF-001 counted run] percent (house basis, frozen vocabulary) with all oracle
+        tiers green. No measurement exists yet.
+      public: >-
+        We are testing how far agents can shrink real Rust code when a sealed judge pins
+        behavior, properties, tests, and runtime budgets. No result exists yet.
+    forbidden_in_abstract: ["25 percent", "0.50x", "twice as fast"]
+
+  - id: C-NF-003
+    suite: X-NF-003 SoL-Pi harness ablation (Track 4), one leaf per suite
+    data_provenance: SEQUESTERED-ORACLE-NF-001
+    quantity: >-
+      agent input/output tokens, model turns, wall-clock seconds, USD cost (AUTO-011);
+      verdicts identical-judge (frozen dir digest identical)
+    ours: not run as a counted run
+    baseline: >-
+      the same tasks with SoL-Pi mechanisms all disabled (defaults), same model and effort,
+      same base commit; the nanofold-alone arm
+    control: >-
+      judge identity (identical frozen dir digests) and turn-boundary re-injection of the
+      freeze/check contract; a verdict change between arms voids the comparison
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      draft protocol, no tag, no counted run; SoL-Pi composition on formal tasks is
+      untested territory (ACH evidence E-9 is an absence).
+    needed: >-
+      P6 telemetry JSON emitting per-run tokens, turns, wall time, cost; at least 3 seeds
+      per arm (this row rides X-NF-001's 5-seed scoring where budget allows); reducer
+      events logged against finding bursts.
+    pass: >-
+      at least 15 percent reduction in total tokens or turns with the oracle verdict
+      distribution unchanged (same GREEN/RED set on every seed)
+    fail: >-
+      tokens or turns increase, or any GREEN flips RED (or RED flips GREEN) attributable
+      to the harness, or success drop over 10 percentage points (R-NF-6 stop)
+    exam: X-NF-003
+    sequestered_data: same held-out leaves as X-NF-001
+    competing_hypotheses: [H-ALT-3]
+    stop_condition: R-NF-6
+    note: >-
+      Sequencing per Review 1: this composition ablation gates X-NF-001's fifth arm
+      (nanofold+SoL-Pi); both composition arms run exactly one guard (protocol §2 guard
+      symmetry), so cross-arm deltas measure harness efficiency, not guard robustness.
+    confidence: LOW
+    confidence_basis: no direct evidence either way on formal-task composition (E-9 absence); nanolize's Pi extension is a precedent (E-8)
+    likelihood: roughly even chance
+    recheck_triggers:
+      - "M-4 (PARTIALLY RESOLVED 2026-12-12: ungated OCC costs 2.8 pts standalone per SoL-Pi full read; Lean/Charon diagnostic effect still unmeasured)"
+    approved_wording:
+      technical: >-
+        With SoL-Pi mechanisms enabled, the nanofold arms spent [PENDING: X-NF-003 counted
+        run] of the disabled-arm tokens and turns at unchanged verdicts. No measurement
+        exists yet.
+      public: >-
+        We are testing whether agent-harness savings compose with the sealed judge without
+        changing any verdict. No result exists yet.
+    forbidden_in_abstract: ["cuts agent cost by half", "15 percent"]
+
+  - id: C-NF-004
+    suite: X-NF-001 Suite 2, full-repo and selective-scope Rotel arms
+    data_provenance: ROTEL-REPO-AT-PIN (Tasmanian-Cloud/rotel, edition 2024, 76.4k LoC per sibling audit)
+    quantity: >-
+      extraction outcome and extractable fraction: charon/aeneas success per scope
+      (scope=all, scope=selected OTLP-only), per carved core, with non-empty encodings,
+      at pin Charon 0.1.254 (b104e24) and Aeneas 505b6ca3
+    ours: not run as a counted run
+    baseline: >-
+      the 2026-12-12 measured boundary on six small crates (5 of 6 failed; telos-window
+      passed) — cited from webfold-ai/nanofold research/design.md, not re-measured here
+    control: >-
+      the free-function-root fixture known to translate transparently at this pin, run in
+      the same session as each failure, so a tooling regression cannot masquerade as a
+      boundary
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      draft protocol, no tag, no counted run; the prediction rests on E-2 (5 of 6 small
+      crates failed at this pin) and is exactly what Suite 2 tests on real telemetry Rust.
+    needed: >-
+      Full-repo and scope=selected/scope=all charon runs at the recorded pin, each failure
+      or success logged with its CFailure/Unreachable signature; the empty-encoding guard
+      (P8) active so an opaque-root GREEN cannot count as extraction success.
+    pass: >-
+      the claim is a boundary claim: it holds if full-repo extraction fails or produces
+      opaque/empty encodings for at least one carved core, and the named extractable set
+      is a strict subset of the safe-sequential carve, each member verified non-empty
+    fail: >-
+      full Rotel (or all four carved cores) extracts with non-empty encodings at the pin
+      and compiles — this would falsify the boundary reading of I-NF-001 and force a
+      return to G2 (G3-005)
+    exam: X-NF-001
+    sequestered_data: none (boundary measurement; no scoring seed involved)
+    competing_hypotheses: [H-ALT-2]
+    stop_condition: R-NF-2
+    confidence: HIGH
+    confidence_basis: direct pin-level measurement on five failing crates of the same era (E-2), with the mechanism (GATs, complex type graphs) identified and matching upstream issue #1112
+    likelihood: very likely
+    recheck_triggers:
+      - "M-2: any Charon or Aeneas upgrade; the boundary must be re-measured at the new pin before any reuse of this row"
+    pilot_receipt_evidence: >-
+      pre-tag pilots (2026-12-12, none counted): the analogous boundary measurement
+      exists for apeiron, not Rotel — whole-crate charon OOM at 21.6 GB RSS (crate
+      compiles clean), aeneas ~32.6 GB fail, no working module-scope flag at the pin,
+      scalar unit FULL_GREEN (0.17 percent of LoC standalone); pilot X-B finds the GAT
+      issues still open upstream, so this row is unchanged and the M-2 re-measure stays
+      pending.
+    approved_wording:
+      technical: >-
+        At pin Charon 0.1.254/Aeneas 505b6ca3, full-repository extraction of Rotel
+        [PENDING: X-NF-001 counted run]; the 2026-12-12 pin-level measurement on six small
+        crates (cited) found 5 of 6 unextractable. The Rotel result is not yet measured.
+      public: >-
+        Today's extraction tooling covers a narrow, measurable slice of Rust; we are
+        measuring exactly where that slice ends on a real telemetry codebase.
+    forbidden_in_abstract: ["extracts all of Rotel", "full-repository equivalence"]
+
+  - id: C-NF-005
+    suite: 'X-NF-002 Lean proof corpus shrinkage (apeiron — the centerpiece empirical target per owner decision e825, 2026-12-12: 826 real .lean files plus real Rust/Charon/Aeneas extractions at the pin; the earlier draft figure 832 files, 40,305,612 bytes predates the decision, and the freeze manifest recorded at corpus freeze is authoritative; iotadb smoke: 4 files; Rotel Aeneas proofs when they land — none in tree today)'
+    data_provenance: LEAN-CORPORA-AT-PIN
+    quantity: >-
+      proof-token reduction (house basis; cl100k_base side-band) AND compile-cost delta
+      (lake build wall time per leaf, frozen measured column) with public statements
+      pinned (statement types byte-diffed via frozen types.json, fix P3), zero new axioms
+      (#print axioms diff), lake build green, declaration counts equal
+      (decls_original == decls_rewrite)
+    ours: not run as a counted run
+    baseline: >-
+      the original corpus token count under the same frozen vocabulary; MSR's 14.2x
+      proof-to-code ratio (cited, CB-NF-003) motivates the headroom, it is not a baseline
+    control: >-
+      the kernel itself: any statement-type change, sorry, new axiom, or native_decide
+      addition fails the frozen checker; negative control is a deliberately weakened
+      rewrite, which must go RED once P3 is active (acceptance of the P3 patch)
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      draft protocol, no tag, no counted run; and the current v0 judge cannot enforce
+      this row's own soundness condition (statement pinning absent, E-11), so the row is
+      blocked until P3 and P4 land.
+    needed: >-
+      P3 (types.json diff) and P4 (toolchain digests) landed with their negative-control
+      acceptance tests; pin-coverage report on the corpus (unpinned structure/inductive/
+      example counts; defs with no pinned theorem referencing them) published before any
+      apeiron-scale counted run; corpus freezes on the build host; 5 held-out leaves for
+      scoring; per-file token counts (P2 variant) reported.
+    pass: >-
+      median proof-token reduction of at least 25 percent across held-out leaves with
+      kernel GREEN, pinned statements byte-identical, axiom sets unchanged, and median
+      compile-time delta within plus-or-minus 30 percent of the original leaf (the Lean
+      Refactor failure mode — length-optimized proofs doubling compile time — must not
+      appear)
+    pilot_receipt_evidence: >-
+      pre-tag pilot (2026-12-12, none counted): calibration passed both bounds (16/16
+      sensitivity, 0/12 false-RED, one invalid transform excluded as a real build
+      break); 4-file held-out panel shrank -66.3/-62.5/-17.2/-2.2 percent cl100k on the
+      judge-in-the-loop arms, kernel-GREEN, declarations equal, axiom diffs empty,
+      compile medians -35.7 to +7.8 percent (no doubling); measured blind spots
+      (def-body drift, theorem-to-def swap GREEN; scanner findings F1-F3; narrow P7
+      set) match the declared limits of Def 4.2. Mathlib-dependent package excluded —
+      the corpus-scale part of this row stays unmeasured; row status unchanged.
+    fail: >-
+      median reduction under 5 percent, or any axiom added, or any statement type changed,
+      or any sorry surviving, or median compile time more than doubling
+    exam: X-NF-002
+    sequestered_data: held-out proof leaves excluded from tuning
+    competing_hypotheses: [H-ALT-3]
+    stop_condition: R-NF-3
+    confidence: MODERATE
+    confidence_basis: Lean proof golfing is well established as tractable; the pinned-statement, frozen-axiom harness making it agent-safe is the unmeasured part
+    likelihood: likely
+    recheck_triggers:
+      - "M-2: Lean toolchain or Mathlib-compatible upstream changes pinned versions"
+      - "M-5: tokenizer basis change"
+    approved_wording:
+      technical: >-
+        With statement types pinned and axiom sets frozen, agent-golfed Lean proofs
+        reached [PENDING: X-NF-002 counted run] percent token reduction (house basis) at
+        kernel GREEN on held-out leaves. No measurement exists yet.
+      public: >-
+        We are testing how much fat can come out of large Lean proof bases when the kernel
+        enforces the original statements and axioms. No result exists yet.
+    forbidden_in_abstract: ["14.2x", "halves proof corpora", "25 percent"]
+
+  - id: C-NF-006
+    suite: X-NF-001 Suites 1 and 2, nanolize-incumbent and nanolize-carried-tests arms only
+    data_provenance: SEQUESTERED-ORACLE-NF-001
+    quantity: >-
+      mutation-detection rate of the frozen-test judge alone on held-out property suites,
+      on well-tested crates (httparse and carved Rotel cores)
+    ours: not run as a counted run
+    baseline: >-
+      the same mutants scored by the full stratified oracle AND by the nanolize-incumbent
+      knock-out-calibrated suite — H-ALT-1 is tested at incumbent grade, its strongest
+      form; the nanolize-carried-tests ablation arm's catch rate is reported beside it so
+      the designed-check contribution is visible (this row is the diagnostic hinge of
+      A-ACH-NF-001, deciding H-ALT-1)
+    control: >-
+      mutation-verified detection power (sensitivity) AND the false-RED specificity bound
+      of the property suites themselves (calibration, R-NF-1) — a weak or over-rejecting
+      property suite would make this row uninterpretable in either direction
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      draft protocol, no tag, no counted run. The E-5 question is now resolved by the
+      literature full read (2026-12-12): the Nanolize paper measures no held-out
+      behavioral regression (its checks derive from the original repository; only
+      downstream understand tasks see unseen inputs), so this row's premise stands
+      verified against the primary source rather than pending.
+    needed: >-
+      Same counted runs as C-NF-001; the calibration report published beside it so the
+      reader can judge the property suites' own power.
+    pass: >-
+      the frozen-test judge catches fewer than 50 percent of held-out mutants — H-ALT-1's
+      weak reading is rejected at this operating point and the stratified judge's lift is
+      meaningful
+    fail: >-
+      the frozen-test judge catches 70 percent or more — H-ALT-1 stands, C-NF-001's
+      premise weakens, and the programme returns to G2 to re-pitch the mechanism
+      (G3-005)
+    between_pass_and_fail: 50 to 70 percent inclusive is INCONCLUSIVE
+    exam: X-NF-001
+    sequestered_data: same held-out property families and seeds as C-NF-001
+    competing_hypotheses: [H-ALT-1]
+    stop_condition: R-NF-1
+    confidence: MODERATE
+    confidence_basis: E-12 shows one real class the test judge missed (runtime), but pure-function mutation catch rates of strong suites are genuinely unknown to us
+    likelihood: roughly even chance
+    recheck_triggers:
+      - "M-1 (RESOLVED 2026-12-12: full read confirms nanolize reports no held-out behavioral-regression measurement; premise verified)"
+      - "M-3: judge vendors shipping property tiers"
+      - "M-6: model-version change — re-run 10 raw-agent tasks and the full scoring on harvested bugs"
+    pilot_receipt_evidence: >-
+      pilot signal only (2026-12-12, none counted): on one real Rust unit the
+      carried-tests judge caught 5/8 mutants (0/5 false-RED on 5 rewrites); the
+      nanolizer sound rules caught 6/8; the sequestered property oracle uniquely caught
+      the two boundary mutants both judges miss. Inside this row's inconclusive band;
+      far too small to move the pre-registered bands.
+    approved_wording:
+      technical: >-
+        On held-out mutants, the frozen-test judge alone caught [PENDING: X-NF-001 counted
+        run] percent; the calibration report of the property suites ships with it. No
+        measurement exists yet.
+      public: >-
+        We are measuring how much of the unseen-behavior problem a good test suite already
+        catches, and we will publish the answer either way. No measurement exists yet.
+    forbidden_in_abstract: ["test suites catch almost nothing", "70 percent"]
+
+  - id: C-NF-007
+    suite: X-NF-001 extractable-set arms, nanofold pinned vs nanolize unpinned on the same cores
+    data_provenance: SEQUESTERED-ORACLE-NF-001
+    quantity: >-
+      token reduction and agent cost of extraction-pinned rewrites versus unpinned
+      rewrites on identical code (the H-ALT-2 test)
+    ours: not run as a counted run
+    baseline: >-
+      the nanolize-incumbent arm on the same cores (unpinned; its Rust judge does not extract)
+    control: >-
+      same model, same budget, same seeds; pinning applies only to cores already in the
+      verified extractable set, so a pinning failure cannot be confused with an extraction
+      failure
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      draft protocol, no tag, no counted run; the extractable set at this pin is small
+      (E-1, E-2), so this row's sample is small by construction.
+    needed: >-
+      Same counted runs as C-NF-001 restricted to cores where both arms are runnable;
+      per-core pairing in the report (MEAS-024 ratio discipline).
+    pass: >-
+      pinned rewrites keep median token reduction of at least 25 percent and median agent
+      cost at most 1.5x the unpinned arm — H-ALT-2 rejected at this operating point
+    fail: >-
+      median reduction under 10 percent with the pin, or median cost over 2x unpinned —
+      H-ALT-2 stands; the kernel tier is reported as too costly at this pin
+    exam: X-NF-001
+    sequestered_data: same held-out families as C-NF-001
+    competing_hypotheses: [H-ALT-2]
+    stop_condition: R-NF-2
+    confidence: LOW
+    confidence_basis: no direct evidence; E-1 shows the tier works on one tiny crate, E-13 warns about corpus scale
+    likelihood: roughly even chance
+    recheck_triggers:
+      - "M-2: pin upgrade widens the extractable set (sample changes)"
+    approved_wording:
+      technical: >-
+        On cores where extraction succeeds, pinned rewrites reached [PENDING: X-NF-001
+        counted run] percent reduction at [PENDING] times the unpinned arm's cost. No
+        measurement exists yet.
+      public: >-
+        We are testing whether forcing agents to keep formal signatures lets them shrink
+        code usefully or ties their hands. No result exists yet.
+    forbidden_in_abstract: ["1.5x", "over-constrains"]
+
+  - id: C-NF-008
+    suite: X-NF-003 formal-task arms, with and without SoL-Pi
+    data_provenance: SEQUESTERED-ORACLE-NF-001
+    quantity: >-
+      success rate (oracle GREEN within budget) and model turns on Lean/Charon
+      formal tasks, +SoL-Pi versus -SoL-Pi (the H-ALT-3 test)
+    ours: not run as a counted run
+    baseline: >-
+      the same formal tasks with SoL-Pi disabled (the C-NF-003 baseline arm)
+    control: >-
+      identical judge digests, identical prompts except harness flags; every reduced tool
+      result that preceded a failed fix turn is logged, so a diagnostic-stripping failure
+      is attributable, not anecdotal
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      draft protocol, no tag, no counted run. E-9 is upgraded: SoL-Pi's own full read
+      shows ungated Online Context Compact costs 2.8 points standalone, but no
+      Lean/Charon diagnostic measurement exists yet; X-NF-003 decides.
+    needed: >-
+      P6 telemetry; at least 3 seeds per arm on formal leaves; the reducer-event log
+      published with the results.
+    pass: >-
+      success-rate drop of at most 5 percentage points and turns not increased — SoL-Pi
+      composes with formal tasks at this operating point
+    fail: >-
+      success-rate drop over 5 percentage points, or turn count increases — H-ALT-3
+      stands for these tasks; composition is reported as harmful on formal work
+    exam: X-NF-003
+    sequestered_data: held-out formal leaves
+    competing_hypotheses: [H-ALT-3]
+    stop_condition: R-NF-6
+    confidence: LOW
+    confidence_basis: no measurement exists of reducer behavior on elaborator diagnostics (E-9); the mechanism is plausible in both directions
+    likelihood: roughly even chance
+    recheck_triggers:
+      - "M-4 (PARTIALLY RESOLVED 2026-12-12: SoL-Pi's own full read shows ungated Online Context Compact costs 2.8 points standalone — formal-task diagnostics still unmeasured; X-NF-003 decides)"
+    approved_wording:
+      technical: >-
+        With SoL-Pi enabled, formal-task success moved by [PENDING: X-NF-003 counted run]
+        percentage points against the disabled arm, with reducer events logged. No
+        measurement exists yet.
+      public: >-
+        We are testing whether context-compaction harnesses help or hurt AI agents on
+        formal proof tasks, and we will publish the answer either way. No result exists
+        yet.
+    forbidden_in_abstract: ["hurts formal tasks", "degrades success"]
+
+  - id: C-NF-009
+    suite: X-NF-001, all arms, all suites — delivered-artifact read of the same counted runs (no new runs)
+    data_provenance: SEQUESTERED-ORACLE-NF-001
+    quantity: >-
+      delivered-artifact semantic-regression rate: fraction of each arm's delivered
+      artifacts (GREEN or otherwise) carrying at least one confirmed semantic regression
+      on the full sequestered oracle, scored end to end (protocol §4 item 7)
+    ours: not run as a counted run
+    baseline: >-
+      the raw-agent arm's delivered-regression rate — the no-judge base rate, measured on
+      the identical tasks and seeds; this is H-1 tested at pipeline level, not component
+      level (Review 2, O-3)
+    baseline_verdict: LIKE-FOR-LIKE by construction; identical tasks, seeds, and oracle for every arm
+    control: >-
+      judge-capability rows C-NF-001/C-NF-006 on the same runs — a large capability lift
+      with no delivered-regression drop separates the component story from the pipeline
+      story; the independence/specificity calibration bounds apply unchanged
+    receipt: evidence/X-NF-001/protocol.md
+    status: hypothesis
+    boundary: >-
+      draft protocol, no tag, no counted run; every number here is [PENDING: X-NF-001
+      counted run].
+    needed: >-
+      The same counted runs as C-NF-001; every delivered artifact scored on the full
+      sequestered oracle regardless of its own verdict; triaged findings per delivered
+      artifact in the run records; the raw-agent base rate reported first.
+    pass: >-
+      the nanofold arm's delivered-regression rate is at most one tenth of the raw-agent
+      arm's rate and at most 10 percent of delivered artifacts in absolute terms
+    fail: >-
+      the nanofold arm's delivered-regression rate is at least half the raw-agent arm's
+      rate — judge capability (C-NF-001) without pipeline effect; H-1 survives only
+      component-wise and returns to G2 for re-pitch (G3-005)
+    between_pass_and_fail: relative rate between 0.1x and 0.5x is INCONCLUSIVE
+    exam: X-NF-001
+    sequestered_data: same held-out families and seeds as C-NF-001
+    competing_hypotheses: [H-ALT-1, H-ALT-3]
+    stop_condition: R-NF-1, R-NF-3
+    confidence: MODERATE
+    confidence_basis: >-
+      component evidence (E-1/E-3/E-11/E-12) supports tier detection; the pipeline step
+      from judge lift to shipped regressions is the step no one has measured (Review 2
+      O-3)
+    likelihood: likely
+    recheck_triggers:
+      - "M-6: model-version change — re-run 10 raw-agent tasks and the full scoring on harvested bugs"
+      - "X-F: harvested real-bug taxonomy diverges from the synthetic mutant stratification — oracle redesign via G2"
+    approved_wording:
+      technical: >-
+        Scoring every delivered artifact on the sequestered oracle, the nanofold arm
+        shipped [PENDING: X-NF-001 counted run] of the raw-agent arm's confirmed
+        semantic-regression rate. No measurement exists yet.
+      public: >-
+        We are testing whether agents working under the sealed judge actually ship fewer
+        behavior-breaking rewrites, not merely whether the judge can detect them in
+        principle. No result exists yet.
+    forbidden_in_abstract: ["eliminates regressions", "tenfold fewer regressions"]
+
+# ---------------------------------------------------------------------------
+# Cited baseline rows. Someone else's number; provenance exact; read depth honest.
+# These rows never become VERIFIED by us (WF-RD-001 section 11).
+# ---------------------------------------------------------------------------
+cited_baselines:
+  - id: CB-NF-001
+    suite: NVlabs/nanolize published evaluation, including its httparse rewrite (nanolize/httparse-nano)
+    data_provenance: NANOLIZE-PUBLISHED (arXiv:2612.10354v1, read in full 2026-12-12; byte-verified repo audit ../nanofold-rotel-plan.md)
+    quantity: code-size reduction and judge verdicts on nanolize's benchmark repositories (23 OSS repos, 7 languages); token metric over source/config excluding tests
+    ours: 'not ours — reported by NVlabs; read depth: paper in full (264 lines + Tables 1-5); repository audited in part'
+    baseline: not applicable — this row is the baseline source for C-NF-002's incumbent framing
+    control: not applicable — citation row; no control of ours exists
+    receipt: 'external:arXiv:2612.10354'
+    status: cited
+    note: >-
+      Verified from the full read: no formal proof anywhere (oracle is the frozen
+      behavior-check suite with knock-out validation); no held-out behavioral-regression
+      measurement (checks derive from the original repo; only downstream understand tasks
+      see unseen inputs); no proof-size axis; v1 has no limitations section; the paper
+      names no tokenizer — the tiktoken cl100k_base basis is repository tooling, not a
+      paper claim; speed checks are optional and unresolved slowdowns are recorded as
+      verification gaps, not failures. Per the byte-verified audit of the httparse-nano
+      rewrite itself: SAFETY comments halved (21 to 10) and the project-page demo ran at
+      0.50x to 0.97x of original speed (0.50x on 128 short header lines) while tests
+      stayed green; the paper reports all 12 undocumented unsafe blocks eliminated.
+
+  - id: CB-NF-002
+    suite: NVlabs/SoL-Pi published harness-savings results
+    data_provenance: SOLPI-PUBLISHED (arXiv:2609.20519, read in full 2026-12-12)
+    quantity: >-
+      agent token/turn/cost savings from action fusion, observation packing,
+      evidence-preserving reduction, and online context compaction, under predeclared
+      gates and frozen held-out sets
+    ours: 'not ours — reported by NVlabs; read depth: paper in full'
+    baseline: not applicable — citation row
+    control: not applicable — citation row
+    receipt: 'external:arXiv:2609.20519'
+    status: cited
+    note: >-
+      Verified from the full read: the mechanisms shrink trajectories, not artifacts;
+      ungated Online Context Compact costs 2.8 points standalone in the paper's own
+      ablation (the measured core of our H-ALT-3); no code or proof oracle exists there.
+      Composition with our judge is measured by C-NF-003/C-NF-008 ourselves.
+
+  - id: CB-NF-003
+    suite: Microsoft Research Aeneas/Rust/Lean post-quantum verification scale
+    data_provenance: MSR-PUBLISHED (arXiv:2609.15648, read in full 2026-12-12)
+    quantity: >-
+      Lean volume versus Rust source volume: 237,160 lines of Lean (124,777 LOC proof
+      volume) verifying 16,680 LOC of Rust — about 14.2 Lean lines per Rust line, about
+      7.5 proof lines per Rust line
+    ours: 'not ours — reported by Microsoft Research; read depth: paper in full'
+    baseline: not applicable — citation row
+    control: not applicable — citation row
+    receipt: 'external:arXiv:2609.15648'
+    status: cited
+
+  - id: CB-NF-004
+    suite: webfold-ai/nanofold measured Charon/Aeneas boundary, 2026-12-12
+    data_provenance: NANOFOLD-DESIGN-MD (research/design.md, pinned Charon 0.1.254 commit b104e24, Aeneas 505b6ca3, 2026-09-08 builds)
+    quantity: >-
+      extraction outcomes at the pin: telos-window fully extracted (LLBC 229,442 bytes,
+      one Lean definition, freeze/check GREEN, 4,794 tokens, 0 findings); five other
+      crates failed (CFailure x4, Unreachable x1); seed-format narrowed 2,146,856 to
+      113,472 LLBC bytes with an opaque-root empty encoding (upstream #1505); upstream
+      141 Aeneas and 1,109 Charon commits ahead of the pin
+    ours: not ours in this package — measured inside webfold-ai/nanofold; this row cites it
+    baseline: not applicable — citation row
+    control: >-
+      the two-function free-function-root fixture that translated transparently at the
+      same pin, recorded in the same source
+    receipt: 'external:webfold-ai/nanofold research/design.md (agreed 2026-12-10; boundary measured 2026-12-12)'
+    status: cited

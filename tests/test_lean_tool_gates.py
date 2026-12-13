@@ -61,23 +61,35 @@ class StatementTypePin(unittest.TestCase):
 
 
 class NewPublicAxiomGuard(unittest.TestCase):
+    """F4: any axiom outside the kernel set and the frozen allowlist blocks."""
+
     def test_sorry_in_new_public_decl_is_blocking(self):
         findings = lean_tool.new_public_axiom_findings({"sneaky": ["sorryAx"]}, ["sneaky"])
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0]["rule"], "new_public_axioms")
         self.assertNotIn("severity", findings[0])  # no severity = blocking (RED)
 
-    def test_native_decide_is_forbidden_too(self):
+    def test_native_decide_is_blocked_too(self):
         findings = lean_tool.new_public_axiom_findings({"fast": ["Lean.ofReduceBool"]}, ["fast"])
-        self.assertEqual(
-            findings[0]["detail"], "new public declaration depends on ['Lean.ofReduceBool']")
+        self.assertIn("Lean.ofReduceBool", findings[0]["detail"])
+        self.assertNotIn("severity", findings[0])
+
+    def test_corpus_axiom_blocked_without_allowlist(self):
+        findings = lean_tool.new_public_axiom_findings({"sneaky": ["cheat"]}, ["sneaky"])
+        self.assertEqual(findings[0]["rule"], "new_public_axioms")
+        self.assertIn("'cheat'", findings[0]["detail"])
+
+    def test_corpus_axiom_allowed_via_frozen_allowlist(self):
+        findings = lean_tool.new_public_axiom_findings(
+            {"also_base": ["base"]}, ["also_base"], allowed_axioms=["base"])
+        self.assertEqual(findings, [])
 
     def test_clean_new_decl_passes(self):
         self.assertEqual(lean_tool.new_public_axiom_findings({"helper": []}, ["helper"]), [])
 
     def test_standard_axioms_pass(self):
         findings = lean_tool.new_public_axiom_findings(
-            {"t": ["propext", "Quot.sound"]}, ["t"])
+            {"t": ["propext", "Quot.sound", "Classical.choice"]}, ["t"])
         self.assertEqual(findings, [])
 
     def test_unreported_decl_is_blocking(self):
@@ -89,6 +101,26 @@ class NewPublicAxiomGuard(unittest.TestCase):
         # Frozen declarations are judged by the axiom diff, not by this guard.
         findings = lean_tool.new_public_axiom_findings({"old_thing": ["sorryAx"]}, [])
         self.assertEqual(findings, [])
+
+
+class CheckerPinNames(unittest.TestCase):
+    """F3: the frozen checker's output parses against the FROZEN decl list."""
+
+    def test_names_come_from_the_manifest_in_freeze_order(self):
+        manifest = {"decls": [{"name": "a"}, {"name": "b"}, {"name": "c"}]}
+        self.assertEqual(lean_tool.checker_pin_names(manifest), ["a", "b", "c"])
+
+    def test_rewrite_scan_does_not_influence_the_pin_list(self):
+        # A rewrite that adds a clean new declaration must not change what the
+        # frozen checker's output is parsed against.
+        manifest = {"decls": [{"name": "old"}]}
+        rewrite_decls = [{"name": "old"}, {"name": "brand_new"}]
+        self.assertEqual(
+            lean_tool.checker_pin_names(manifest),
+            [d["name"] for d in manifest["decls"]])
+        self.assertNotIn(
+            "brand_new", lean_tool.checker_pin_names(manifest))
+        self.assertEqual(1, len(rewrite_decls) - len(lean_tool.checker_pin_names(manifest)))
 
 
 if __name__ == "__main__":

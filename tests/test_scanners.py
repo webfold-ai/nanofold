@@ -113,6 +113,19 @@ class CheckOutputParsing(unittest.TestCase):
         self.assertEqual(
             scanners.normalize_type_text(types["double"]), "double : Nat → Nat")
 
+    def test_leading_at_sign_accepted(self):
+        # A statement with leading implicit arguments prints `@Name : ...`
+        # under `#check @Name`; the parser must accept the `@` (F2).
+        out = (
+            "@poly : {α : Type} → α → α\n"
+            "'poly' does not depend on any axioms\n"
+            "plain : Nat\n"
+            "'plain' does not depend on any axioms\n"
+        )
+        types = scanners.parse_check_output(out, ["poly", "plain"])
+        self.assertEqual(types["poly"], "@poly : {α : Type} → α → α")
+        self.assertEqual(types["plain"], "plain : Nat")
+
     def test_empty_pin_list_is_clean(self):
         self.assertEqual(scanners.parse_check_output("", []), {})
         self.assertEqual(scanners.parse_check_output("\n\n", []), {})
@@ -133,17 +146,94 @@ class CheckOutputParsing(unittest.TestCase):
             scanners.parse_check_output(out, ["foo"])
 
 
-class ForbiddenAxioms(unittest.TestCase):
-    def test_sorry_and_native_decide_flagged(self):
-        axioms = ["sorryAx", "propext"]
-        self.assertEqual(scanners.forbidden_axioms(axioms), ["sorryAx"])
-        self.assertEqual(
-            scanners.forbidden_axioms(["Lean.ofReduceBool"]), ["Lean.ofReduceBool"])
+class DottedAeneasDefs(unittest.TestCase):
+    """Comments never produce phantom declarations (F1)."""
 
-    def test_clean_axioms_pass(self):
+    def test_strips_nested_block_and_line_comments(self):
+        text = (
+            "/- outer /- inner -/ still outer -/\n"
+            "theorem kept : True := trivial -- axiom ghost : False\n"
+        )
+        stripped = scanners.strip_lean_comments(text)
+        self.assertIn("theorem kept", stripped)
+        self.assertNotIn("ghost", stripped)
+        self.assertNotIn("inner", stripped)
+        # The `-- axiom ghost` tail never yields a declaration.
+        self.assertEqual(scanners.parse_check_names(stripped), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "C.lean").write_text(text, encoding="utf-8")
+            self.assertEqual(
+                [d["name"] for d in scanners.lean_decls(root)], ["kept"])
+
+    def test_docstring_prose_axiom_is_not_a_decl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "A.lean").write_text(
+                "/-\n"
+                "Audit notes, wrapped over several lines.\n"
+                "axiom dependencies holds for every item below.\n"
+                "-/\n"
+                "/-! Module doc: axiom foo : False lives in prose. -/\n"
+                "/-- Doc comment: axiom bar sneaks in here. -/\n"
+                "theorem real : True := trivial\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(scanners.lean_decls(root), [{"name": "real", "kind": "theorem", "file": "A.lean"}])
+
+    def test_decl_after_comment_block_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "B.lean").write_text(
+                "/- a comment /- nested -/ more -/\n"
+                "def after_comment : Nat := 1\n",
+                encoding="utf-8",
+            )
+            names = [d["name"] for d in scanners.lean_decls(root)]
+            self.assertEqual(names, ["after_comment"])
+
+
+class DottedAeneasDefs(unittest.TestCase):
+    """Aeneas emits fully qualified dotted names; the regex follows them (F5)."""
+
+    def test_dotted_names_captured_whole(self):
+        text = (
+            "def scalar.u128.checked_add (a : Nat) : Nat := a\n"
+            "def Foo.bar : Nat := 1\n"
+            "def plain : Nat := 2\n"
+        )
         self.assertEqual(
-            scanners.forbidden_axioms(["propext", "Classical.choice", "Quot.sound"]), [])
-        self.assertEqual(scanners.forbidden_axioms([]), [])
+            scanners.AENEAAS_DEF_RE.findall(text),
+            ["scalar.u128.checked_add", "Foo.bar", "plain"],
+        )
+
+    def test_missing_pub_fns_accepts_dotted_full_names(self):
+        lean_defs = {"scalar.u128.checked_add", "scalar.u128.wrapping_mul", "top"}
+        self.assertEqual(
+            scanners.missing_pub_fns(["checked_add", "wrapping_mul", "top", "gone"], lean_defs),
+            ["gone"],
+        )
+        self.assertEqual(scanners.missing_pub_fns([], lean_defs), [])
+
+
+class UnallowedAxioms(unittest.TestCase):
+    """New-public guard: anything outside the kernel set and the frozen allowlist."""
+
+    def test_kernel_trio_never_flagged(self):
+        self.assertEqual(
+            scanners.unallowed_axioms(["propext", "Classical.choice", "Quot.sound"]), [])
+
+    def test_sorry_native_decide_and_new_axioms_flagged(self):
+        self.assertEqual(
+            scanners.unallowed_axioms(["sorryAx"]), ["sorryAx"])
+        self.assertEqual(
+            scanners.unallowed_axioms(["Lean.ofReduceBool"]), ["Lean.ofReduceBool"])
+        self.assertEqual(
+            scanners.unallowed_axioms(["cheat"]), ["cheat"])
+
+    def test_frozen_allowlist_clears_corpus_axioms(self):
+        self.assertEqual(
+            scanners.unallowed_axioms(["cheat", "propext"], allowed_extra=["cheat"]), [])
 
 
 class RustScan(unittest.TestCase):

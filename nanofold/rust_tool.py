@@ -10,12 +10,13 @@ freeze  - pins the Rust toolchain (rustc release/commit/host, cargo, charon and
 check   - re-runs the pipeline on a scratch COPY of the REWRITE (it must
           extract cleanly, and at least one Lean definition must come out of
           it: `extraction_empty` otherwise), diffs the public-function set
-          from the generated Lean, requires the carried test files
-          byte-identical, runs `cargo test` in an isolated scratch copy with a
-          scratch --target-dir (the rewrite tree is neither read for stale
-          build artifacts nor written to), rejects new unsafe/extern (the
-          per-file table in the report makes relocation visible), and reports
-          the token delta from source-only text.
+          from the generated Lean (dotted, fully qualified names accepted for
+          nested Rust), requires the carried test files byte-identical, runs
+          `cargo test` in an isolated scratch copy with a scratch
+          --target-dir (the rewrite tree is neither read for stale build
+          artifacts nor written to), rejects new unsafe/extern (the per-file
+          table in the report makes relocation visible), and reports the
+          token delta from source-only text.
 
 The token metric counts source text collected BEFORE any extraction (P5):
 Charon and Aeneas write generated Lean into whatever tree they run in, so the
@@ -281,8 +282,10 @@ def check(rewrite: pathlib.Path, frozen_dir: pathlib.Path, report_path: pathlib.
         })
 
     # 4. Every frozen public fn must still appear in the generated Lean.
+    #    Aeneas qualifies nested names (`scalar.u128.checked_add`), so the
+    #    match accepts a dotted full name ending in the public fn's name.
     if lean_defs:
-        missing = sorted(set(manifest["pub_fns"]) - lean_defs)
+        missing = scanners.missing_pub_fns(manifest["pub_fns"], lean_defs)
         if missing:
             findings.append({
                 "rule": "public_surface",
